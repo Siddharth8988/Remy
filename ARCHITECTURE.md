@@ -1,0 +1,215 @@
+# Proposed architecture
+
+Status: in use. Written 2026-12-27, updated 2026-12-29 with M0 and M1 results.
+
+**Recommendation:** one C# / .NET 10 WPF process, a small transparent window that moves around the desktop, and Ollama as a separate local service.
+
+Evidence labels:
+
+- **Tested**: run on this PC with throwaway programs. Those used the built-in .NET Framework 4.8 version of WPF. M1 has since repeated the click, focus, CPU and smoothness tests on .NET 10.
+- **Documented**: stated in the vendor documentation linked at the end.
+- **Unverified**: must be proven in the milestone named.
+
+## 1. This PC
+
+| Item | Measured |
+|---|---|
+| CPU | Core i5-13420H, 8 cores, 12 threads |
+| Memory | 16 GB installed; **about 4 GB free** with normal apps open |
+| Graphics | Intel UHD, sharing system memory |
+| Display | 1920x1200 at 150%, plus a 1440x900 monitor at 100% |
+| Free disk | C: 40 GB, D: 182 GB, E: 180 GB |
+| Installed | .NET SDK 10, Ollama with `qwen3.5:2b`, Node 24, Python 3.14, Git, WebView2 |
+| Not installed | Rust; no C++ compiler on the PATH |
+
+## 2. Choice of framework
+
+| Option | Click-through around the character | Windows access | Decision |
+|---|---|---|---|
+| **.NET 10 + WPF** | **Automatic for each pixel** (tested) | Direct, including Windows Runtime APIs | **Chosen** |
+| Electron | Its docs say transparent areas cannot be clicked through. Workaround: switch the whole window with `setIgnoreMouseEvents` | Needs native add-ons for window tracking | Rejected |
+| Tauri 2 | Per-pixel behaviour not confirmed in the docs read | Good through Rust, but needs a Rust toolchain | Rejected |
+| WinUI 3, Godot, raw Win32 | Not tested | Varies | Not pursued; WPF already passed the key tests |
+
+Most of the difficult work is Windows integration, and C# reaches those APIs directly. .NET 10 is the long-term release, supported until November 2028. The runtime should need no third-party packages.
+
+Electron and Tauri memory use was **not measured**, so memory is not claimed as a reason.
+
+## 3. Test results
+
+| Question | Result |
+|---|---|
+| Does a click on the otter reach the otter? | Yes |
+| Does a click on a transparent area reach the app below? | Yes; Windows also documents this |
+| Does showing the pet steal keyboard focus? | No |
+| Can the pet be hidden from its own screenshots? | Yes, with `WDA_EXCLUDEFROMCAPTURE` |
+| Can the pet sit behind another app's window to peek? | Yes. It loses "always on top", which must be restored afterwards |
+| Cost of finding all usable windows | 3 ms for 247 windows |
+| CPU: still / animating at 8 fps / animating and moving | 0% / 0.3% / 1.1% of the whole machine |
+| Memory | 106-120 MB with a plain shape, no artwork |
+| Smoothness | 39 moves per second with a basic timer. **Now 60**, matching the screen, timed by the Windows compositor (`DwmFlush`). WPF's per-frame event dropped to 48 once sprites were changing |
+| Is `Ctrl+Alt+Space` available? | **No. Another program already owns it** |
+| Notifications without an app package | Polling works. **The change event fails** (`0x80070490`), also when run outside the Claude app |
+| Offline speech with mouth-shape events | Yes: 14 mouth events for "Something popped up!" |
+| Idle time, CPU load, full-screen state | All readable |
+
+## 4. Structure
+
+```text
+Remy.exe (one process)
+  UI thread    Overlay window -> Animator -> Behaviour -> Motion
+               Bubble, chat and settings windows, tray icon
+  Background   Window tracker, activity monitor, notification poll
+               Assistant -> permission gate -> tools
+        |
+        +-- http://127.0.0.1:11434 -> Ollama (separate process)
+```
+
+One application project and one test project. The 18 modules in the spec become folders or files, not separate libraries:
+
+| Folder | Contains | Spec modules |
+|---|---|---|
+| `Overlay` | Pet window, bubble, tray icon | 1, 2 |
+| `Character` | Animation, states, behaviour, motion | 3, 4 |
+| `Desktop` | Window tracking, activity, notifications, hotkeys | 5-8 |
+| `Assistant` | Ollama, tools, permissions, file search, screen capture | 9-13 |
+| `Audio` | Speech in, speech out, sound effects | 14-16 |
+| `App` | Settings, memory, logs, startup | 17, 18 |
+
+**Key rule:** the character never waits for the assistant. The assistant only sends events such as `Thinking`, `Speaking` and `Failed`. If Ollama is missing or crashes, Remy keeps living.
+
+## 5. Character
+
+### Window
+
+The pet window is only as large as the character, not a full-screen overlay. It never takes focus and does not appear in the taskbar. Chat opens in a normal window that can take focus.
+
+At 150% scaling, a 192x208 frame looks sharpest at 128x139 logical units, where one image pixel is one screen pixel. Larger sizes will look softer unless the art is made larger.
+
+### Animation and movement
+
+- A state table lists each state's frames, timing, allowed next states and whether it can be interrupted.
+- Movement is separate from frames. Position, velocity, gravity and landing decide where Remy is; the state decides how it looks.
+- The movement clock runs only while Remy moves. Otherwise a slow timer changes frames. Nothing runs while Remy is hidden or the PC is locked.
+- Sprite sheets cannot truly blend, so transitions use short linking poses. A decoded base sheet takes about 14 MB of memory.
+
+### Mapping the pet skill's rows
+
+| Skill row | Use in Remy |
+|---|---|
+| idle, running-right, running-left, waving, jumping | Same meaning |
+| failed | Confused or AI unavailable |
+| waiting | Asking for confirmation |
+| running (means "working", not legs running) | Focused |
+| review | Curious, watching |
+| 16 look directions | Deferred: art is now made row by row in Gemini, not with the skill |
+
+Needed first as extra rows: sleep, wake with stretch and yawn, thinking, speaking, sit, climb and hang, groom, pebbles. Fishing, floating ring, juggling, rolling and headband come afterwards.
+
+### Walking on windows
+
+1. List the visible windows from front to back, skipping minimised and hidden ones.
+2. Take each window's visible top edge and remove any part covered by windows in front.
+3. Use the remaining edges, plus the top of the taskbar, as ground.
+4. Update when windows move, using Windows events instead of constant polling.
+5. If the ground disappears, Remy falls to the next surface.
+
+**Limit:** a maximised window has no usable top edge. If you mostly work maximised, Remy will mainly use the taskbar edge and screen corners.
+
+### Behaviour
+
+- **Active** or **Idle** comes from time since last input, with CPU and memory as extra signals. A delay prevents rapid switching.
+- The next activity is a weighted random choice with cooldowns, limited to what is possible now.
+- One click on a sleeping Remy is a pat. Three clicks wake it.
+- Remy hides when a window fills the whole screen it is on, during a presentation, or while the PC is locked. Windows' own full-screen signal is not enough: it ignored the second monitor in testing.
+
+## 6. Assistant
+
+### Model
+
+`qwen3.5:2b` exists in Ollama's library. The page lists text **and image** input, tool use and thinking, at 2.7-3.1 GB. A separate vision model is therefore not needed. It read a made-up code error correctly in M0; its quality on real screenshots is **unverified** (M8).
+
+- Load the model when chat opens, not at startup. Unload it after a few idle minutes with `keep_alive`.
+- Use a 4096-token context and turn thinking off for ordinary chat.
+- Stream replies, allow cancelling, and use timeouts.
+- If the model is missing, say so. Never switch models silently.
+- Set `OLLAMA_NO_CLOUD=1` so the service stays local.
+
+### Tools and permissions
+
+The model can only ask for a named tool with typed arguments. There is no shell or PowerShell tool. Our code, not the model, sets each tool's risk level.
+
+| Level | Examples | Rule |
+|---|---|---|
+| 1. Read-only | Search files, read the active window title | Runs |
+| 2. Reversible | Open an app, file or folder; switch window; browser search | Runs if the target is valid |
+| 3. Persistent | Create, rename, move or edit a file | Shows the exact action and asks |
+| 4. Destructive | Delete (Recycle Bin only) | Always asks, every time |
+
+- Opening `.exe`, `.bat`, `.ps1` and similar files found by search counts as level 4. Normal apps launch from the Start menu list.
+- Each action has a timeout and a line in a local log.
+- Changing Windows settings and installing software are not built in version 1. Remy can open the relevant Settings page.
+- **Text on screen is untrusted.** A web page could contain instructions aimed at the model, so requests that include a screenshot get no tools at all.
+
+### Screen understanding
+
+It runs only on request. Remy shows an indicator, captures the active window, and keeps the image in memory only. Small models often misread small text, so the built-in Windows text recognition (English is installed) will supply the text alongside a reduced image.
+
+### File search
+
+Windows Search returned results for C: but **none for D: or E:**, and your projects are on E:. A direct scan covered all of E: (130,000 files) in 1.4 s and D: in 0.2 s. A later scan may be slower if the disk cache is cold.
+
+Search therefore scans on request and keeps no index of its own. For C:, it uses Windows Search. Content search covers only locations Windows has indexed.
+
+## 7. Windows integration
+
+| Feature | Approach | Caution |
+|---|---|---|
+| Startup | A per-user `Run` registry entry, controlled from settings | Windows may delay it |
+| Hotkeys | `RegisterHotKey`; a failure is shown as a conflict | F12 and Windows-key combinations are reserved |
+| Notifications | Poll every few seconds; compare IDs only, never read the text | The docs ask for an app-package capability, so this could change. Fallback: a small identity package |
+| Pointing at a notification | Point to the lower-right corner | No API for the pop-up's position was found, so this is approximate |
+| Speech output | Built-in offline voice, raised in pitch | Whether it sounds cute is your call |
+| Speech input | Push-to-talk with local `whisper.cpp`, base model | Windows' own API needs an app package, and its free dictation is online |
+
+Settings, memory and logs are plain JSON files in `%LOCALAPPDATA%\Remy`. Screenshots, recordings and notification text are never saved.
+
+## 8. Feasibility
+
+| Feature | Verdict |
+|---|---|
+| Overlay, animation, movement | **Good.** Tested at about 1% CPU |
+| Walking on and peeking behind windows | **Good**, but limited with maximised windows |
+| Startup, tray, settings, file search, app launching | **Good** |
+| Hotkeys | **Good**, but the default shortcut must change or be freed |
+| Notification reactions | **Fair.** Works by polling; position is approximate |
+| Text chat | **Good.** First words in about 1 s, 20 tokens per second |
+| Screen questions | **Fair.** 19-36 s each |
+| Model choosing tools | **Fair.** 17 of 20 correct, about 7.5 s each; simple rules go first |
+| Voice input | **Fair.** About 390 MB more while listening |
+| All 23 animated states | **Main schedule risk.** The art is the largest job |
+
+### Memory
+
+| Part | Estimate |
+|---|---|
+| Remy | 0.06 GB private, 0.12 GB in use, measured with one real pose |
+| Model loaded, 4096-token context | 2.2 GB, reported by Ollama |
+| Voice input, only while listening | 0.4 GB |
+| **Total** | **About 2.7 GB** |
+
+With the model loaded and normal apps open, 3.7 GB was still free. Ollama ran entirely on the CPU.
+
+## 9. Main risks
+
+| Risk | Response |
+|---|---|
+| No image tool here | Build the engine with a numbered test sheet; make the art in Gemini |
+| 2B model chooses the wrong tool | Confirmed in M0 (17 of 20). Simple rules handle clear requests first |
+| Switching to another app is blocked by Windows focus rules | **Unverified**; test in M7 |
+
+## 10. Sources
+
+- Windows: [layered windows](https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features), [RegisterHotKey](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey), [SetWinEventHook](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwineventhook), [window attributes](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute), [capture exclusion](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity), [notification listener](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/notification-listener), [full-screen state](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/ne-shellapi-query_user_notification_state), [Run key](https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys), [speech recognition](https://learn.microsoft.com/en-us/windows/apps/develop/input/speech-recognition)
+- Ollama: [qwen3.5](https://ollama.com/library/qwen3.5), [chat API](https://docs.ollama.com/api/chat), [GPU](https://docs.ollama.com/gpu), [Windows](https://docs.ollama.com/windows), [FAQ](https://docs.ollama.com/faq)
+- Other: [.NET support policy](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core), [Electron window limits](https://www.electronjs.org/docs/latest/tutorial/custom-window-styles), [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [Classroom scopes](https://developers.google.com/workspace/classroom/reference/rest/v1/courses.courseWork/list)

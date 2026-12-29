@@ -1,0 +1,176 @@
+# Implementation plan
+
+Status: M0 measured, M1 to M3 built (2026-12-29); M3 still needs its two-hour run. M4 is next. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasons behind these choices.
+
+## Rules
+
+- Each milestone ends with a working app and a test you can repeat.
+- Logic gets automated tests. Windows behaviour gets a short manual checklist.
+- A feature is not done because its button exists. No placeholder buttons.
+- `backend/` stays untouched.
+
+## Order
+
+```text
+M0 checks --> M1 overlay --> M2 animation --> M3 behaviour --> M4 windows
+                 |               |
+                 |               +--> ART (separate track)
+                 +--> M5 settings --> M6 chat --> M7 tools --> M8 screen
+                             |           |
+                             |           +--> M10 voice (speech input)
+                             +--> M9 notifications
+                                        everything --> M11 release
+```
+
+## M0: Setup and AI check
+
+**Status: done, with one miss.** .NET SDK 10.0.405 and Ollama 0.40.26 are installed; `qwen3.5:2b` is stored on D:.
+
+| Test | Pass | Result |
+|---|---|---|
+| First words of a short reply, model already loaded | Within 5 s | **Pass:** 0.7-1.0 s |
+| Reply speed | At least 5 tokens per second | **Pass:** 20 |
+| Question about a screenshot | Within 45 s and correct for 4 of 5 | **Partial:** correct in 19 s (960 px wide) and 36 s (1280 px), but on one made-up code error only. Real screens are tested in M8 |
+| Correct tool chosen for 20 sample commands | At least 18 | **Miss:** 17, about 7.5 s each |
+| Free memory while the model is loaded | At least 0.5 GB | **Pass:** 3.7 GB |
+
+The model ran on the CPU only and was already loaded when the test began, so first-load time is not measured.
+
+**Consequence:** the wrong choices were a PDF search sent to the web, a delete turned into a search, and a folder request turned into a screen look. M7 will therefore handle clear "open", "find" and "delete" requests with simple rules first, which also avoids the 7.5 s wait.
+
+## M1: Living window
+
+**Status: built.** Code is in `desktop/`. Movement timing was reworked in M2.
+
+```powershell
+dotnet run --project desktop/Remy -c Release
+dotnet run --project desktop/Remy.Tests
+```
+
+Transparent window, tray icon with hide and exit, dragging, falling, single instance, correct scaling.
+
+**Automated:** position stays inside the screen's working area.
+**Manual:** clicks around Remy reach the app below; typing elsewhere is never interrupted; hide and exit work.
+**Done when:** movement reaches 55 or more updates per second and CPU use is near zero while still.
+
+**Results after M2:** 60 updates per second, matching the screen, longest gap 35 ms; CPU 1.6% moving and 0.03% idling; 61 MB private memory (115 MB working set). Clicks beside the shape pass through, focus is never taken, a second copy exits, and dragging works between a 150% and a 100% monitor. The tray menu has not been clicked in a test.
+
+## M2: Animation engine
+
+**Status: built.** All 17 poses in the art guide are defined. The app loads one image per pose from `desktop/Remy/Sprites/`; a pose without an image shows numbered test frames. The idle artwork is in.
+
+Sprite loader, state table, transitions, wake-up sequence and time-based greeting bubble.
+
+**Automated:** every state can be entered and left; illegal transitions are refused; frame timing is right; greetings do not repeat on consecutive days.
+**Done when:** the full wake-up sequence plays and can be interrupted safely.
+
+**Results:** 32 automated checks and 5 live checks pass. The 16-second wake-up survived being dragged and hidden halfway; hiding pauses it. Drawing new frames had slowed movement to 48 updates per second, so movement now follows the Windows desktop refresh instead of WPF's frame event.
+
+**Left for later:** run-left mirroring and falling poses (M4), bubble tail (M6).
+
+## ART: Character artwork
+
+Can run alongside M3-M10. **In progress with Gemini.** The first base otter is `art/base.png`; the prompt and list of rows are in [art/CHARACTER.md](art/CHARACTER.md). The reference has no thinking pose; send that illustration if you have it.
+
+1. Base otter. You approve this before anything else is made.
+2. Standard rows: idle, run, wave, jump, confused, ask, focus and curious. Look directions are deferred.
+3. First extra rows: sleep, wake, thinking, speaking, sit, climb and hang, groom, pebbles.
+4. Later rows: fishing, floating ring, juggling, rolling, headband.
+
+**Done when:** every row passes our size, spacing and transparency check, and you agree that every row shows the same otter.
+
+## M3: Behaviour
+
+**Status: built, except the two-hour run.**
+
+Active and idle modes, activity monitor, weighted activity choice with cooldowns, pat, triple-click wake, hiding for full-screen apps.
+
+**Automated:** a simulated day shows no immediate repeats and respects cooldowns; brief CPU spikes do not flip modes; one click pats and three clicks wake.
+**Done when:** Remy runs for two hours without help, stuck states or interruptions.
+
+**How it behaves:** the PC counts as quiet after 90 seconds without input. Remy then does something every 6-20 seconds: grooming, pebbles, looking around or a four-minute nap. While you work it waits 25-70 seconds between activities and never starts a nap. Sustained CPU load above 60% makes it look focused.
+
+**Results:** the automated checks include 20 simulated days with no back-to-back repeats, broken cooldowns or stuck states. Real clicks were tested on the desktop. Remy hides for a full-screen window on its own screen, on either monitor, and stays for one on the other screen or for a maximised window.
+
+**Not tested:** the two-hour run, and hiding while the PC is locked.
+
+## M4: Life among windows
+
+Window tracking, surfaces, walking, jumping, falling, sitting, climbing, hanging, peeking.
+
+**Automated:** visible-edge calculation for overlapping, maximised and off-screen windows; jump paths land where intended.
+**Manual:** move, minimise and close the window under Remy; test two monitors if available.
+**Done when:** Remy never floats, gets lost off-screen or covers a window's buttons for long.
+
+## M5: Settings, startup and shortcuts
+
+Saved settings, start with Windows, configurable shortcuts for wake, hide, chat, mute and cancel. Conflicts are reported clearly.
+
+**Automated:** settings survive a restart; a damaged settings file is backed up and replaced with defaults; F12 and Windows-key combinations are refused.
+**Done when:** startup works after a real sign-out, and an occupied shortcut gives a helpful message.
+
+## M6: Conversation
+
+Ollama connection, thinking animation, speech bubble, expanded chat, cancel, status display and local memory with view, edit and clear.
+
+**Automated:** a fake server covers success, slow reply, dropped connection, missing model and cancel.
+**Manual:** stop Ollama during a reply.
+**Done when:** Remy keeps moving smoothly during a reply and explains every failure.
+
+## M7: Tools and permissions
+
+Open apps, files and folders; switch window; search files and the web; create, rename, move, edit and recycle files with confirmation; action log.
+
+**Automated:** nothing at level 3 or 4 runs without approval; unknown tools, bad arguments and path tricks are refused; timeouts work.
+**Manual:** open VS Code and Chrome, find a file on E:, decline a deletion and confirm nothing changed.
+**Done when:** every permission test passes. This is a safety gate, with no exceptions.
+
+## M8: Screen understanding
+
+Capture on request, visible indicator, text recognition and image question.
+
+**Automated:** no capture without a request; image requests carry no tools; nothing is written to disk.
+**Manual:** an error message, some code, a web page, and a page containing hostile instructions.
+**Done when:** Remy is absent from its own captures and results match the M0 quality.
+
+## M9: Notifications
+
+Permission request, polling, turn and point, short bubble.
+
+**Automated:** a new ID causes one reaction; old and dismissed ones cause none; notification text is never accessed.
+**Done when:** Remy reacts within about 3 s, and refusing permission disables the feature cleanly.
+
+## M10: Voice and sound
+
+Speech output with mouth movement, push-to-talk input, sound effects, separate volumes and mute. Sound files need a source and licence.
+
+**Automated:** mute silences everything; the microphone closes on release, cancel and error.
+**Done when:** voice works offline and the microphone is visibly on only while held.
+
+## M11: Release
+
+Installer, remaining animations, long test and final documentation.
+
+**Done when:** an 8-hour run shows no steady memory growth or crash, install and uninstall are clean, and all 20 completion criteria are checked on this PC.
+
+## Completion criteria
+
+| Spec criteria | Milestone |
+|---|---|
+| 1 launches, 20 reliable on this hardware | M1, M11 |
+| 2 startup, 10 shortcuts, 19 saved settings | M5 |
+| 3 wake-up animation, 4 consistent identity | M2, ART |
+| 5 idle behaviour | M3 |
+| 6 thinking animation, 11 Ollama, 12 answers questions | M6, ART |
+| 7 moves around, 8 interacts with windows | M1, M4 |
+| 9 notifications | M9 |
+| 13 understands screenshots | M8 |
+| 14 apps, 15 files, 16 internet, 17 permissions | M7 |
+| 18 voice and sound | M10 |
+
+## Decisions made
+
+1. **Framework:** .NET 10 with WPF. You approved installing its SDK to build Remy.
+2. **Artwork:** made with Gemini from your reference image (replaces the Codex pet skill).
+3. **Shortcut:** `Ctrl+Alt+R` by default.
+4. **Old backend:** kept untouched and disconnected (proposed default; tell me if you disagree).

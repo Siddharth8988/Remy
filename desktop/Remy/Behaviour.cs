@@ -1,0 +1,103 @@
+namespace Remy;
+
+/// <summary>
+/// Decides what Remy does when nobody is asking for anything. Time is passed in, so tests can
+/// run a whole day at once.
+/// </summary>
+public sealed class Behaviour(Animator animator, Random random)
+{
+    /// <param name="Active">Chance weight while the user is working; 0 means never.</param>
+    /// <param name="Idle">Chance weight while the computer is quiet.</param>
+    /// <param name="Cooldown">Shortest time from one start to the next.</param>
+    public sealed record Activity(Pose Pose, int Active, int Idle, TimeSpan Cooldown, params Step[] Steps);
+
+    static readonly TimeSpan QuietAfter = TimeSpan.FromSeconds(90);
+    // Time the CPU average needs to mostly catch up; longer than app launches and page loads.
+    static readonly TimeSpan CpuMemory = TimeSpan.FromSeconds(20);
+    const double BusyAbove = 0.6, CalmBelow = 0.35;
+    const int FocusWeight = 12;
+
+    public static readonly IReadOnlyList<Activity> Activities =
+    [
+        new(Pose.Curious, 4, 2, TimeSpan.FromMinutes(1), new Step(Pose.Curious, 3)),
+        new(Pose.Groom, 1, 4, TimeSpan.FromMinutes(3), new Step(Pose.Groom, 2)),
+        new(Pose.Pebbles, 1, 4, TimeSpan.FromMinutes(4), new Step(Pose.Pebbles, 3)),
+        new(Pose.Wave, 1, 0, TimeSpan.FromMinutes(15), new Step(Pose.Wave, 2)),
+        // A nap of about four minutes. Only a quiet computer starts one.
+        new(Pose.Sleep, 0, 5, TimeSpan.FromMinutes(15), new Step(Pose.Sleep, 2, "z z z"), new Step(Pose.Sleep, 115), new Step(Pose.Wake)),
+        // Weighted only while the computer is busy.
+        new(Pose.Focus, 0, 0, TimeSpan.FromSeconds(30), new Step(Pose.Focus, 10)),
+    ];
+
+    static readonly string[] AsleepPats = ["mmh...", "zz... hehe...", "...warm..."];
+    static readonly string[] AwakePats = ["Hehe!", "That tickles!", "Again, again!"];
+    static readonly string[] Woken = ["Mmh... I'm up, I'm up!", "Oh! Hi! I was just resting my eyes.", "Five more min... okay!"];
+
+    readonly Dictionary<Pose, TimeSpan> _started = [];
+    Pose? _last;
+    TimeSpan? _due, _previous;
+    double _cpu;
+    int _line;
+
+    /// <summary>The user is working, or the computer is.</summary>
+    public bool IsActive { get; private set; } = true;
+    public bool IsBusy { get; private set; }
+
+    /// <summary>Call every few seconds while Remy is visible. Returns true when a new activity starts.</summary>
+    public bool Update(TimeSpan now, Signals signals)
+    {
+        var passed = now - (_previous ?? now);
+        _previous = now;
+        // After hours hidden, one reading must not count as hours of load.
+        if (passed > TimeSpan.FromSeconds(5)) passed = TimeSpan.FromSeconds(5);
+        _cpu += (signals.Cpu - _cpu) * (1 - Math.Exp(-passed / CpuMemory));
+        IsBusy = _cpu > (IsBusy ? CalmBelow : BusyAbove);
+        IsActive = IsBusy || signals.SinceInput < QuietAfter;
+
+        if (!animator.IsResting)
+        {
+            _due = null;
+            return false;
+        }
+        // Less often while the user works, so Remy does not distract.
+        _due ??= now + TimeSpan.FromSeconds(IsActive && !IsBusy ? random.Next(25, 70) : random.Next(6, 20));
+        if (now < _due) return false;
+        _due = null;
+
+        if (Pick(now) is not { } next || !animator.Play(next.Steps)) return false;
+        _started[next.Pose] = now;
+        _last = next.Pose;
+        return true;
+    }
+
+    Activity? Pick(TimeSpan now)
+    {
+        var options = Activities
+            .Where(a => a.Pose != _last && (!_started.TryGetValue(a.Pose, out var at) || now - at >= a.Cooldown))
+            .Select(a => (Activity: a, Weight: a.Pose == Pose.Focus ? (IsBusy ? FocusWeight : 0) : IsActive ? a.Active : a.Idle))
+            .Where(o => o.Weight > 0)
+            .ToList();
+        int roll = random.Next(Math.Max(1, options.Sum(o => o.Weight)));
+        foreach (var (activity, weight) in options)
+            if ((roll -= weight) < 0) return activity;
+        return null;
+    }
+
+    /// <summary>Handles a click on Remy. Returns something to say, or null.</summary>
+    /// <param name="count">1 for a single click, 3 for the last of a triple click.</param>
+    public string? Click(int count)
+    {
+        if (animator.Pose == Pose.Sleep)
+        {
+            if (count < 3) return count == 1 ? Next(AsleepPats) : null;
+            animator.Play(new Step(Pose.Wake), new Step(Pose.Speak, 3, Next(Woken)));
+            return null;
+        }
+        if (count != 1 || animator.Pose == Pose.Wake) return null;
+        // A pat never cuts off something Remy is already doing.
+        if (animator.IsResting) animator.Play(new Step(Pose.Wave));
+        return Next(AwakePats);
+    }
+
+    string Next(string[] lines) => lines[_line++ % lines.Length];
+}
