@@ -39,14 +39,17 @@ public sealed class PetWindow : OverlayWindow
     readonly DispatcherTimer _watch = new() { Interval = Far };
     static readonly TimeSpan Near = TimeSpan.FromMilliseconds(40), Far = TimeSpan.FromMilliseconds(200);
     static readonly TimeSpan ChaseTime = TimeSpan.FromSeconds(5);
+    const int TapFrame = 3, StartledFrame = 4; // In the touch art.
     bool _cursorNear;
     long _chaseUntil;
+    double _chaseFrom;
     /// <summary>Where the mouse pointer is. The live test pretends.</summary>
     public Func<Point> Pointer { get; set; } = () => Forms.Cursor.Position;
     readonly Body _body = new();
     /// <summary>For the live test.</summary>
     public Body Body => _body;
     public Pose Showing => _animator.Pose;
+    public int ShowingFrame => _animator.Frame;
     readonly WindowTracker _windows;
     Pose? _travel;
     int _inTheWay;
@@ -334,7 +337,11 @@ public sealed class PetWindow : OverlayWindow
         if (IsGazing != was) ShowFrame();
     }
 
-    public void StartChase() => _chaseUntil = Environment.TickCount64 + (long)ChaseTime.TotalMilliseconds;
+    public void StartChase()
+    {
+        _chaseUntil = Environment.TickCount64 + (long)ChaseTime.TotalMilliseconds;
+        _chaseFrom = _body.X;
+    }
 
     void Chase(Point cursor, Rectangle pet)
     {
@@ -345,8 +352,10 @@ public sealed class PetWindow : OverlayWindow
             if (_body.Pose is not (null or Pose.AllFours)) return; // Fell off, or left on a trip.
             _body.Stop();
             Arrive();
-            if (caught) _animator.Play(new Step(Pose.Touch));
-            Remark(caught ? "Gotcha!" : "Hmph! Too fast.");
+            // When Remy hardly ran, the cursor came to it: jump at once. After a real chase, tap the cursor first.
+            bool ran = Math.Abs(_body.X - _chaseFrom) > pet.Width;
+            if (caught) _animator.Play(new Step(Pose.Touch, From: ran ? TapFrame : StartledFrame));
+            if (caught || ran) Remark(!caught ? "Hmph! Too fast." : ran ? "Gotcha!" : "Eep! You startled me!");
             ShowFrame();
         }
         else if (Math.Abs(cursor.X - _body.X) > pet.Width * 0.3 && _body.Follow(cursor.X)) Continue();

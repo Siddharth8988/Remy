@@ -244,6 +244,12 @@ Check("a chain with one bad link is refused whole", !idle.Play(new Step(Pose.Thi
 Check("a chain may not strand Remy asleep", !idle.Play(new Step(Pose.Sleep, 2)));
 Check("nothing may follow an endless step", !idle.Play(new Step(Pose.Think, 0), new Step(Pose.Speak)));
 Check("an empty request is refused", !idle.Play());
+var startled = new Animator();
+startled.Play(new Step(Pose.Touch, From: 4));
+bool atOnce = startled.Frame == 4;
+startled.Advance();
+startled.Advance();
+Check("a step can start partway, and still ends in idle", atOnce && startled.IsResting);
 
 // Wake-up
 var noon = new DateTime(2026, 12, 29, 12, 0, 0);
@@ -540,6 +546,13 @@ if (args is ["--live-play", ..])
                 Snap("Chase");
                 Check("live: Remy chases the cursor", p.Body.X < start - 60 && p.Body.Pose == Pose.AllFours);
                 Check("live: the chase ends", await Until(() => !p.Body.IsMoving, 7000));
+
+                await Until(() => p.Showing == Pose.Idle, 5000);
+                mouse = new(p.Pet.X + p.Pet.Width / 2, p.Pet.Y + p.Pet.Height / 2);
+                p.StartChase();
+                bool jumped = await Until(() => p.Showing == Pose.Touch, 400);
+                Check("live: a cursor landing on Remy startles it at once", jumped && p.ShowingFrame == 4);
+                Snap("Startled");
 
                 // Both ways of holding once, then more drops until one hurts; one in four does.
                 bool sore = false;

@@ -54,7 +54,8 @@ public sealed record Clip(string File, int[] FrameMs, Pose[] Next, bool CanInter
 }
 
 /// <param name="Loops">Times to play the clip; 0 repeats until something else is played.</param>
-public sealed record Step(Pose Pose, int Loops = 1, string? Bubble = null);
+/// <param name="From">First frame of the first loop, to skip a slow start.</param>
+public sealed record Step(Pose Pose, int Loops = 1, string? Bubble = null, int From = 0);
 
 /// <summary>Decides which frame shows. The caller owns the clock, so pausing is just not calling Advance.</summary>
 public sealed class Animator
@@ -111,7 +112,7 @@ public sealed class Animator
     {
         _step = step;
         _loops = 0;
-        Frame = 0;
+        Frame = step.From;
     }
 
     static bool IsValid(Pose from, Step[] steps)
