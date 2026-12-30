@@ -1,6 +1,6 @@
 # Proposed architecture
 
-Status: in use. Written 2026-12-27, updated 2026-12-29 with M0 and M1 results.
+Status: in use. Written 2026-12-27, updated 2026-12-30 to match the code after M4.
 
 **Recommendation:** one C# / .NET 10 WPF process, a small transparent window that moves around the desktop, and Ollama as a separate local service.
 
@@ -58,16 +58,17 @@ Electron and Tauri memory use was **not measured**, so memory is not claimed as 
 ```text
 Remy.exe (one process)
   UI thread    Overlay window -> Animator -> Behaviour -> Motion
-               Bubble, chat and settings windows, tray icon
-  Background   Window tracker, activity monitor, notification poll
-               Assistant -> permission gate -> tools
+               Window tracker, activity monitor, bubble, tray icon
+               Later: chat and settings windows
+  Background   Frame clock, taskbar icon search
+               Later: notification poll, assistant -> permission gate -> tools
         |
         +-- http://127.0.0.1:11434 -> Ollama (separate process)
 ```
 
-One application project and one test project. The 18 modules in the spec become folders or files, not separate libraries:
+One application project and one test project. The 18 modules in the spec become files, not separate libraries. So far every file sits directly in `desktop/Remy`; the areas below only group them:
 
-| Folder | Contains | Spec modules |
+| Area | Contains | Spec modules |
 |---|---|---|
 | `Overlay` | Pet window, bubble, tray icon | 1, 2 |
 | `Character` | Animation, states, behaviour, motion | 3, 4 |
@@ -76,21 +77,32 @@ One application project and one test project. The 18 modules in the spec become 
 | `Audio` | Speech in, speech out, sound effects | 14-16 |
 | `App` | Settings, memory, logs, startup | 17, 18 |
 
+| File | Job |
+|---|---|
+| `Animator`, `Sprites` | Which frame shows, and loading the art |
+| `Behaviour`, `WakeUp` | What Remy does next, reactions to clicks and the cursor, the greeting |
+| `Body`, `Motion` | Where Remy is, trips, falling and jumping |
+| `Desk`, `Roam` | The edges Remy can stand on, and where it goes next |
+| `WindowTracker`, `TaskbarIcons`, `Signals` | Reading Windows: window positions, icon positions, activity |
+| `PetWindow`, `BubbleWindow`, `OverlayWindow`, `FrameClock` | The windows on screen and the movement clock |
+
+The first four rows make no Windows calls except to load images, so tests can run them without a desktop.
+
 **Key rule:** the character never waits for the assistant. The assistant only sends events such as `Thinking`, `Speaking` and `Failed`. If Ollama is missing or crashes, Remy keeps living.
 
 ## 5. Character
 
 ### Window
 
-The pet window is only as large as the character, not a full-screen overlay. It never takes focus and does not appear in the taskbar. Chat opens in a normal window that can take focus.
+The pet window is a little wider than the character, not a full-screen overlay. The empty sides make room for the long poses and let clicks through. It never takes focus and does not appear in the taskbar. Chat opens in a normal window that can take focus.
 
-At 150% scaling, a 192x208 frame looks sharpest at 128x139 logical units, where one image pixel is one screen pixel. Larger sizes will look softer unless the art is made larger.
+At 150% scaling, a 192x208 frame looks sharpest at 128x139 logical units, where one image pixel is one screen pixel. Larger sizes will look softer unless the art is made larger. Long poses, such as walking on all fours, use 256x208 frames.
 
 ### Animation and movement
 
 - A state table lists each state's frames, timing, allowed next states and whether it can be interrupted.
 - Movement is separate from frames. Position, velocity, gravity and landing decide where Remy is; the state decides how it looks.
-- The movement clock runs only while Remy moves. Otherwise a slow timer changes frames. Nothing runs while Remy is hidden or the PC is locked.
+- The movement clock runs only while Remy moves. Otherwise a slow timer changes frames. While Remy is hidden or the PC is locked, only a check every 2 seconds runs, to notice when it can come back.
 - Sprite sheets cannot truly blend, so transitions use short linking poses. A decoded base sheet takes about 14 MB of memory.
 
 ### Mapping the pet skill's rows
@@ -114,13 +126,18 @@ Needed first as extra rows: sleep, wake with stretch and yawn, thinking, speakin
 4. Update when windows move, using Windows events instead of constant polling.
 5. If the ground disappears, Remy falls to the next surface.
 
+A trip is a list of steps, each with a pose, a spot and a wait. `Roam` picks one that is possible now, and `Body` carries it out. If a window involved moves or closes, the trip ends. While you work, trips stay on the taskbar.
+
+Taskbar icons are found through Windows UI Automation, by position only. It can take a tenth of a second, so it runs in the background, and only while the PC is quiet.
+
 **Limit:** a maximised window has no usable top edge. If you mostly work maximised, Remy will mainly use the taskbar edge and screen corners.
 
 ### Behaviour
 
-- **Active** or **Idle** comes from time since last input, with CPU and memory as extra signals. A delay prevents rapid switching.
+- **Active** or **Idle** comes from time since last input, with CPU load as an extra signal. A delay prevents rapid switching.
 - The next activity is a weighted random choice with cooldowns, limited to what is possible now.
 - One click on a sleeping Remy is a pat. Three clicks within 3 seconds wake it.
+- The cursor position is checked 5 times a second, or 25 times when it is close. The idle art is split into two layers (`art/cut_face.py`), so the eyes and nose can follow it.
 - Remy hides when a window fills the whole screen it is on, during a presentation, or while the PC is locked. Windows' own full-screen signal is not enough: it ignored the second monitor in testing.
 
 ## 6. Assistant
@@ -178,7 +195,7 @@ Settings, memory and logs are plain JSON files in `%LOCALAPPDATA%\Remy`. Screens
 
 | Feature | Verdict |
 |---|---|
-| Overlay, animation, movement | **Good.** Tested at about 1% CPU |
+| Overlay, animation, movement | **Good.** 60 updates per second at about 2% CPU |
 | Walking on and peeking behind windows | **Good**, but limited with maximised windows |
 | Startup, tray, settings, file search, app launching | **Good** |
 | Hotkeys | **Good**, but the default shortcut must change or be freed |
@@ -193,7 +210,7 @@ Settings, memory and logs are plain JSON files in `%LOCALAPPDATA%\Remy`. Screens
 
 | Part | Estimate |
 |---|---|
-| Remy | 0.06 GB private, 0.12 GB in use, measured with one real pose |
+| Remy | 0.08 GB private, 0.14 GB in use, measured with all art |
 | Model loaded, 4096-token context | 2.2 GB, reported by Ollama |
 | Voice input, only while listening | 0.4 GB |
 | **Total** | **About 2.7 GB** |
