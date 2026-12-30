@@ -3,7 +3,7 @@ namespace Remy;
 public enum Pose
 {
     Idle, RunRight, Wave, Jump, Sleep, Wake, Think, Speak, Confused,
-    Ask, Focus, Curious, Sit, Climb, Hang, Groom, Pebbles, Touch, AllFours,
+    Ask, Focus, Curious, Sit, Climb, Hang, Groom, Pebbles, Touch, Giggle, AllFours,
     Peek, Hold, Scruff, Land, Ouch,
 }
 
@@ -37,7 +37,9 @@ public sealed record Clip(string File, int[] FrameMs, Pose[] Next, bool CanInter
         [Pose.Climb] = new("climb", Even(6, 150), [Pose.Idle, Pose.Jump, Pose.Sit, Pose.Hang]),
         [Pose.Hang] = new("hang", Even(4, 260), [Pose.Idle, Pose.Climb, Pose.Jump]),
         [Pose.Groom] = new("groom", [400, 180, 180, 220, 150, 150, 150, 600], ToIdle),
-        [Pose.Touch] = new("touch", [200, 250, 250, 400, 700, 500], ToIdle),
+        [Pose.Touch] = new("touch", [200, 250, 250, 400, 700, 500], [Pose.Idle, Pose.Giggle]),
+        // Paws up, laughing, calming down.
+        [Pose.Giggle] = new("giggle", [120, 1100, 350], ToIdle),
         // Picked up: holding on to the cursor, or dangling by the scruff like a kitten.
         [Pose.Hold] = new("hold", Even(4, 260), ToIdle),
         [Pose.Scruff] = new("scruff", Even(4, 300), ToIdle),
@@ -54,8 +56,9 @@ public sealed record Clip(string File, int[] FrameMs, Pose[] Next, bool CanInter
 }
 
 /// <param name="Loops">Times to play the clip; 0 repeats until something else is played.</param>
+/// <param name="Speed">2 plays it twice as fast.</param>
 /// <param name="From">First frame of the first loop, to skip a slow start.</param>
-public sealed record Step(Pose Pose, int Loops = 1, string? Bubble = null, int From = 0);
+public sealed record Step(Pose Pose, int Loops = 1, string? Bubble = null, int From = 0, int Speed = 1);
 
 /// <summary>Decides which frame shows. The caller owns the clock, so pausing is just not calling Advance.</summary>
 public sealed class Animator
@@ -71,7 +74,7 @@ public sealed class Animator
     public bool IsResting => ReferenceEquals(_step, Rest);
     public string? Bubble => _step.Bubble;
     public int Frame { get; private set; }
-    public int FrameMs => Clip.All[Pose].FrameMs[Frame];
+    public int FrameMs => Clip.All[Pose].FrameMs[Frame] / _step.Speed;
 
     /// <summary>Starts in the first step, whatever pose it is.</summary>
     public Animator(params Step[] steps)

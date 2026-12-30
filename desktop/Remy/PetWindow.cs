@@ -167,22 +167,35 @@ public sealed class PetWindow : OverlayWindow
         ShowFrame();
     }
 
-    void Click(int count)
+    public void Click(int count)
     {
         var pose = _animator.Pose;
-        if (_behaviour.Click(count) is { } reply)
+        if (_behaviour.Click(TimeSpan.FromMilliseconds(Environment.TickCount64), count) is { } reply)
         {
             Remark(reply);
             Squash(0.92);
         }
-        if (_animator.Pose == pose) return;
+        if (_animator.Pose == Pose.Giggle) Shake();
+        else if (_animator.Pose == pose) return;
         // Waking ends any sleepy mumbling.
         if (pose == Pose.Sleep) Remark(null);
         ShowFrame();
     }
 
-    void Squash(double to) =>
-        _squash.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(90)) { AutoReverse = true });
+    /// <summary>The body bounces and rocks with laughter, less and less.</summary>
+    void Shake()
+    {
+        _dangle.CenterY = 0;
+        var rock = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+        double[] angles = [2.5, -2.5, 2.5, -2, 2, -1.5, 1, 0];
+        for (int i = 0; i < angles.Length; i++)
+            rock.KeyFrames.Add(new EasingDoubleKeyFrame(angles[i], TimeSpan.FromMilliseconds(140 * (i + 1)), new SineEase { EasingMode = EasingMode.EaseInOut }));
+        _dangle.BeginAnimation(RotateTransform.AngleProperty, rock);
+        Squash(0.96, 5);
+    }
+
+    void Squash(double to, int times = 1) =>
+        _squash.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(90)) { AutoReverse = true, RepeatBehavior = new RepeatBehavior(times) });
 
     void PlaceBubble()
     {
@@ -270,6 +283,8 @@ public sealed class PetWindow : OverlayWindow
         _dragged = true;
         _chaseUntil = 0;
         _cursorX = Pointer().X;
+        // A laugh still running would block the swing.
+        _dangle.BeginAnimation(RotateTransform.AngleProperty, null);
         _body.Stop();
         SyncOrder();
         _travel = _animator.Play(new Step(how, 0)) ? how : null;

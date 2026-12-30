@@ -72,6 +72,7 @@ borders, shadows, scenery or motion lines.
 | `think.png` (**done**: `think 6 --height 188 --feet --order 1,2,3,4,5,4`) | 6 | eyes closed, front paws folded together, one foot tapping |
 | `speak.png` (**done**: `speak 6 --height 196`) | 6 | facing the viewer: mouth closed, half open, open, round, smile, blink |
 | `confused.png` (**done**: `confused 6 --feet`, height as large as fits) | 6 | tilts head, looks puzzled, small shrug |
+| no row; `Sprites/giggle.png` is poses 2, 5 and 6 of `peek` | 3 | tickled: paws up, laughing with squeezed eyes, calming down |
 | `ask.png` (**done**: `ask 7 --height 196 --feet --order 1,2,3,4,5,6`; pose 7 is a spare for the sparkle) | 6 | looks up hopefully, paws together, waiting for an answer |
 | `focus.png` (**done**: `focus 6 --height 195 --feet --order 1,2,4,5,4,6`) | 6 | concentrating, busy with its paws |
 | `curious.png` (**done**: `curious 6 --height 195 --feet --order 1,2,3,3,2,1`) | 6 | leans forward and looks closely |

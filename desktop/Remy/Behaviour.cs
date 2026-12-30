@@ -38,6 +38,8 @@ public sealed class Behaviour(Animator animator, Random random)
     static readonly string[] Sore = ["Ow! That HURTS! Hmph!", "Ouch! ...I meant to do that.", "Hmph! The floor moved!", "Owie! I'm NOT crying."];
     static readonly TimeSpan ChaseCooldown = TimeSpan.FromSeconds(90);
     TimeSpan? _chased;
+    static readonly TimeSpan NudgeTime = TimeSpan.FromSeconds(3);
+    readonly List<TimeSpan> _nudges = [];
 
     /// <summary>Call when the cursor comes near. True when Remy feels like running after it.</summary>
     public bool WantsToChase(TimeSpan now)
@@ -106,19 +108,25 @@ public sealed class Behaviour(Animator animator, Random random)
     }
 
     /// <summary>Handles a click on Remy. Returns something to say, or null.</summary>
-    /// <param name="count">1 for a single click, 3 for the last of a triple click.</param>
-    public string? Click(int count)
+    /// <param name="count">1 for a single click, more for the later ones of a double or triple click.</param>
+    public string? Click(TimeSpan now, int count)
     {
         if (animator.Pose == Pose.Sleep)
         {
-            if (count < 3) return count == 1 ? Next(AsleepPats) : null;
-            animator.Play(new Step(Pose.Wake), new Step(Pose.Speak, 3, Next(Woken)));
+            // Counted here, because Windows only joins clicks half a second apart.
+            _nudges.RemoveAll(at => now - at > NudgeTime);
+            _nudges.Add(now);
+            if (_nudges.Count < 3) return _nudges.Count == 1 ? Next(AsleepPats) : null;
+            _nudges.Clear();
+            animator.Play(new Step(Pose.Wake, Speed: 2), new Step(Pose.Speak, 3, Next(Woken)));
             return null;
         }
-        if (count != 1 || animator.Pose == Pose.Wake) return null;
-        // A pat never cuts off something Remy is already doing.
-        if (animator.IsResting) animator.Play(new Step(Pose.Wave));
-        return Next(AwakePats);
+        if (animator.Pose == Pose.Wake) return null;
+        // Every further click keeps the laugh going.
+        if (animator.Pose == Pose.Giggle) animator.Play(new Step(Pose.Giggle, From: 1));
+        // Never cuts off something Remy is already doing, except being startled by the cursor that tickles it.
+        else if (animator.IsResting || animator.Pose == Pose.Touch) animator.Play(new Step(Pose.Giggle));
+        return count == 1 ? Next(AwakePats) : null;
     }
 
     string Next(string[] lines) => lines[_line++ % lines.Length];

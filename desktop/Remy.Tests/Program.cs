@@ -359,16 +359,23 @@ Check("one busy reading after hours hidden changes nothing", !modes.IsBusy);
 
 var napper = new Animator(new Step(Pose.Sleep, 0));
 var napping = new Behaviour(napper, new Random(1));
-Check("one click pats a sleeping Remy, who stays asleep", napping.Click(1) is not null && napper.Pose == Pose.Sleep);
-Check("two clicks do not wake it", napping.Click(2) is null && napper.Pose == Pose.Sleep);
-Check("three clicks wake it", napping.Click(3) is null && napper.Pose == Pose.Wake);
-Check("clicks while waking are ignored", napping.Click(1) is null && napper.Pose == Pose.Wake);
+Check("one click pats a sleeping Remy, who stays asleep", napping.Click(TimeSpan.FromSeconds(10), 1) is not null && napper.Pose == Pose.Sleep);
+Check("two clicks do not wake it", napping.Click(TimeSpan.FromSeconds(11.4), 1) is null && napper.Pose == Pose.Sleep);
+Check("clicks more than three seconds apart do not add up", napping.Click(TimeSpan.FromSeconds(13.5), 1) is null && napper.Pose == Pose.Sleep);
+Check("three slow clicks wake it", napping.Click(TimeSpan.FromSeconds(14.3), 1) is null && napper.Pose == Pose.Wake);
+Check("being woken is twice as fast as waking alone", napper.FrameMs == Clip.All[Pose.Wake].FrameMs[0] / 2);
+Check("clicks while waking are ignored", napping.Click(TimeSpan.FromSeconds(15), 1) is null && napper.Pose == Pose.Wake);
 Finish(napper);
 Check("it ends up awake", napper.IsResting);
-Check("a pat while awake gets a wave", napping.Click(1) is not null && napper.Pose == Pose.Wave);
+Check("a pat while awake gets a giggle", napping.Click(TimeSpan.FromSeconds(30), 1) is not null && napper is { Pose: Pose.Giggle, Frame: 0 });
+napper.Advance();
+napper.Advance();
+Check("another click keeps it laughing, without talking over itself", napping.Click(TimeSpan.FromSeconds(30.3), 2) is null && napper is { Pose: Pose.Giggle, Frame: 1 });
+Finish(napper);
+Check("and then it calms down", napper.IsResting);
 var thinker = new Animator();
 thinker.Play(new Step(Pose.Think, 0));
-Check("a pat does not interrupt thinking", new Behaviour(thinker, new Random(1)).Click(1) is not null && thinker.Pose == Pose.Think);
+Check("a pat does not interrupt thinking", new Behaviour(thinker, new Random(1)).Click(TimeSpan.Zero, 1) is not null && thinker.Pose == Pose.Think);
 
 var reading = new SignalReader();
 Thread.Sleep(300);
@@ -553,6 +560,15 @@ if (args is ["--live-play", ..])
                 bool jumped = await Until(() => p.Showing == Pose.Touch, 400);
                 Check("live: a cursor landing on Remy startles it at once", jumped && p.ShowingFrame == 4);
                 Snap("Startled");
+                p.Click(1);
+                await Task.Delay(250);
+                p.Click(2);
+                await Task.Delay(180);
+                Check("live: a double click makes Remy giggle, even when startled", p.Showing == Pose.Giggle && p.ShowingFrame == 1);
+                Snap("Giggle1");
+                await Task.Delay(140);
+                Snap("Giggle2");
+                Check("live: the giggle ends", await Until(() => p.Showing == Pose.Idle, 3000));
 
                 // Both ways of holding once, then more drops until one hurts; one in four does.
                 bool sore = false;

@@ -120,7 +120,7 @@ Needed first as extra rows: sleep, wake with stretch and yawn, thinking, speakin
 
 - **Active** or **Idle** comes from time since last input, with CPU and memory as extra signals. A delay prevents rapid switching.
 - The next activity is a weighted random choice with cooldowns, limited to what is possible now.
-- One click on a sleeping Remy is a pat. Three clicks wake it.
+- One click on a sleeping Remy is a pat. Three clicks within 3 seconds wake it.
 - Remy hides when a window fills the whole screen it is on, during a presentation, or while the PC is locked. Windows' own full-screen signal is not enough: it ignored the second monitor in testing.
 
 ## 6. Assistant
