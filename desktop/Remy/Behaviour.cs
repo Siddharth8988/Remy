@@ -19,10 +19,12 @@ public sealed class Behaviour(Animator animator, Random random)
 
     public static readonly IReadOnlyList<Activity> Activities =
     [
-        new(Pose.Curious, 4, 2, TimeSpan.FromMinutes(1), new Step(Pose.Curious, 3)),
-        new(Pose.Groom, 1, 4, TimeSpan.FromMinutes(3), new Step(Pose.Groom, 2)),
-        new(Pose.Pebbles, 1, 4, TimeSpan.FromMinutes(4), new Step(Pose.Pebbles, 3)),
+        new(Pose.Curious, 2, 2, TimeSpan.FromMinutes(1), new Step(Pose.Curious, 3)),
+        new(Pose.Groom, 3, 4, TimeSpan.FromMinutes(1), new Step(Pose.Groom, 2)),
+        new(Pose.Pebbles, 3, 4, TimeSpan.FromSeconds(90), new Step(Pose.Pebbles, 3)),
         new(Pose.Wave, 1, 0, TimeSpan.FromMinutes(15), new Step(Pose.Wave, 2)),
+        // Going somewhere. The window code replaces the steps with a real journey.
+        new(Pose.RunRight, 4, 5, TimeSpan.FromSeconds(40), new Step(Pose.RunRight, 4)),
         // A nap of about four minutes. Only a quiet computer starts one.
         new(Pose.Sleep, 0, 5, TimeSpan.FromMinutes(15), new Step(Pose.Sleep, 2, "z z z"), new Step(Pose.Sleep, 115), new Step(Pose.Wake)),
         // Weighted only while the computer is busy.
@@ -32,6 +34,26 @@ public sealed class Behaviour(Animator animator, Random random)
     static readonly string[] AsleepPats = ["mmh...", "zz... hehe...", "...warm..."];
     static readonly string[] AwakePats = ["Hehe!", "That tickles!", "Again, again!"];
     static readonly string[] Woken = ["Mmh... I'm up, I'm up!", "Oh! Hi! I was just resting my eyes.", "Five more min... okay!"];
+
+    static readonly string[] Sore = ["Ow! That HURTS! Hmph!", "Ouch! ...I meant to do that.", "Hmph! The floor moved!", "Owie! I'm NOT crying."];
+    static readonly TimeSpan ChaseCooldown = TimeSpan.FromSeconds(90);
+    TimeSpan? _chased;
+
+    /// <summary>Call when the cursor comes near. True when Remy feels like running after it.</summary>
+    public bool WantsToChase(TimeSpan now)
+    {
+        if (!animator.IsResting || now - _chased < ChaseCooldown || random.Next(3) != 0) return false;
+        _chased = now;
+        return true;
+    }
+
+    /// <summary>What a landing looks like. Empty when it was not far enough to matter.</summary>
+    public Step[] Land(double drop, double screenHeight)
+    {
+        if (drop < screenHeight / 2) return [];
+        // Otters mostly land on their feet.
+        return random.Next(4) == 0 ? [new Step(Pose.Ouch, 3, Next(Sore))] : [new Step(Pose.Land)];
+    }
 
     readonly Dictionary<Pose, TimeSpan> _started = [];
     Pose? _last;
@@ -60,7 +82,7 @@ public sealed class Behaviour(Animator animator, Random random)
             return false;
         }
         // Less often while the user works, so Remy does not distract.
-        _due ??= now + TimeSpan.FromSeconds(IsActive && !IsBusy ? random.Next(25, 70) : random.Next(6, 20));
+        _due ??= now + TimeSpan.FromSeconds(IsActive && !IsBusy ? random.Next(12, 30) : random.Next(6, 20));
         if (now < _due) return false;
         _due = null;
 

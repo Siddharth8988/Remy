@@ -3,7 +3,8 @@ namespace Remy;
 public enum Pose
 {
     Idle, RunRight, Wave, Jump, Sleep, Wake, Think, Speak, Confused,
-    Ask, Focus, Curious, Sit, Climb, Hang, Groom, Pebbles,
+    Ask, Focus, Curious, Sit, Climb, Hang, Groom, Pebbles, Touch, AllFours,
+    Peek, Hold, Scruff, Land, Ouch,
 }
 
 /// <summary>How one pose plays: its sprite file, the time each frame shows, and what may follow.</summary>
@@ -17,26 +18,37 @@ public sealed record Clip(string File, int[] FrameMs, Pose[] Next, bool CanInter
     {
         // Frames 3 to 5 are the blink; the long holds keep it to one every few seconds.
         [Pose.Idle] = new("idle", [1600, 700, 90, 130, 90, 900], [.. Enum.GetValues<Pose>().Where(p => p != Pose.Wake)]),
-        [Pose.RunRight] = new("run-right", Even(8, 90), [Pose.Idle, Pose.Jump, Pose.Climb]),
+        [Pose.RunRight] = new("run-right", Even(8, 90), [Pose.Idle, Pose.Jump, Pose.Climb, Pose.Curious, Pose.Touch, Pose.Peek, Pose.AllFours]),
+        [Pose.AllFours] = new("all-fours", Even(8, 90), [Pose.Idle, Pose.Jump, Pose.Climb, Pose.Curious, Pose.Touch, Pose.Peek, Pose.RunRight]),
         [Pose.Wave] = new("wave", Even(4, 160), [Pose.Idle, Pose.Speak]),
-        [Pose.Jump] = new("jump", Even(5, 110), [Pose.Idle, Pose.RunRight, Pose.Sit, Pose.Hang], CanInterrupt: false),
+        // Holds the way down until Remy lands, however far that is.
+        [Pose.Jump] = new("jump", [80, 160, 220, 5000, 110], [Pose.Idle, Pose.RunRight, Pose.Sit, Pose.Hang, Pose.Climb, Pose.AllFours, Pose.Land, Pose.Ouch]),
         // Waking is the only way out of sleep.
         [Pose.Sleep] = new("sleep", Even(6, 350), [Pose.Wake]),
-        [Pose.Wake] = new("wake", [500, 350, 300, 300, 350, 400, 400, 500], [Pose.Idle, Pose.Speak], CanInterrupt: false),
+        [Pose.Wake] = new("wake", [700, 500, 600, 1100, 1300, 1200, 500, 500], [Pose.Idle, Pose.Speak], CanInterrupt: false),
         [Pose.Think] = new("think", Even(6, 220), [Pose.Idle, Pose.Speak, Pose.Confused]),
         [Pose.Speak] = new("speak", Even(6, 160), [Pose.Idle, Pose.Think, Pose.Wave, Pose.Ask]),
         [Pose.Confused] = new("confused", Even(6, 200), [Pose.Idle, Pose.Speak]),
         [Pose.Ask] = new("ask", Even(6, 220), [Pose.Idle, Pose.Think, Pose.Speak]),
         [Pose.Focus] = new("focus", Even(6, 180), ToIdle),
         [Pose.Curious] = new("curious", Even(6, 220), ToIdle),
+        [Pose.Peek] = new("peek", [500, 400, 500, 300, 600, 500], [Pose.Idle, Pose.RunRight, Pose.AllFours]),
         [Pose.Sit] = new("sit", Even(6, 240), [Pose.Idle, Pose.Jump, Pose.Hang]),
-        [Pose.Climb] = new("climb", Even(6, 150), [Pose.Idle, Pose.Sit, Pose.Hang]),
+        [Pose.Climb] = new("climb", Even(6, 150), [Pose.Idle, Pose.Jump, Pose.Sit, Pose.Hang]),
         [Pose.Hang] = new("hang", Even(4, 260), [Pose.Idle, Pose.Climb, Pose.Jump]),
-        [Pose.Groom] = new("groom", Even(8, 200), ToIdle),
+        [Pose.Groom] = new("groom", [400, 180, 180, 220, 150, 150, 150, 600], ToIdle),
+        [Pose.Touch] = new("touch", [200, 250, 250, 400, 700, 500], ToIdle),
+        // Picked up: holding on to the cursor, or dangling by the scruff like a kitten.
+        [Pose.Hold] = new("hold", Even(4, 260), ToIdle),
+        [Pose.Scruff] = new("scruff", Even(4, 300), ToIdle),
+        [Pose.Land] = new("land", [120, 180, 250, 250], ToIdle),
+        [Pose.Ouch] = new("ouch", Even(6, 250), ToIdle),
         [Pose.Pebbles] = new("pebbles", Even(8, 200), ToIdle),
     };
 
-    public static bool Allows(Pose from, Pose to) => from == to || All[from].Next.Contains(to);
+    // The user can pick Remy up, or the ground vanish, at any time. Only sleeping and waking carry on regardless.
+    public static bool Allows(Pose from, Pose to) => from == to || All[from].Next.Contains(to)
+        || (to is Pose.Jump or Pose.Hold or Pose.Scruff && from is not (Pose.Sleep or Pose.Wake));
 
     static int[] Even(int frames, int ms) => [.. Enumerable.Repeat(ms, frames)];
 }

@@ -49,9 +49,15 @@ public abstract class OverlayWindow : Window
 
     public void MoveTo(Point p) => SetWindowPos(_handle, IntPtr.Zero, p.X, p.Y, 0, 0, NoSize | NoZOrder | NoActivatePos);
 
+    /// <summary>Puts this just behind another app's window, which also ends floating above everything.</summary>
+    public void PutBehind(IntPtr window) => SetWindowPos(_handle, window, 0, 0, 0, 0, NoSize | NoMove | NoActivatePos);
+
+    public void PutOnTop() => SetWindowPos(_handle, AlwaysOnTop, 0, 0, 0, 0, NoSize | NoMove | NoActivatePos);
+
+    static readonly IntPtr AlwaysOnTop = -1;
     const int ExStyle = -20;
     const int NoActivate = 0x08000000, ToolWindow = 0x80, PassThrough = 0x20;
-    const uint NoSize = 0x1, NoZOrder = 0x4, NoActivatePos = 0x10;
+    const uint NoSize = 0x1, NoMove = 0x2, NoZOrder = 0x4, NoActivatePos = 0x10;
 
     [StructLayout(LayoutKind.Sequential)]
     struct NativeRect { public int Left, Top, Right, Bottom; }

@@ -6,7 +6,10 @@ namespace Remy;
 public static class Motion
 {
     const double Gravity = 2600;
-    const double MaxStep = 0.05;
+    public const double MaxStep = 0.05;
+    public const double WalkSpeed = 200, AllFoursSpeed = 280, ClimbSpeed = 130;
+    /// <summary>How far a jump rises above its higher end.</summary>
+    const double Hop = 40;
 
     /// <summary>Moves the pet the shortest distance that puts it inside the area.</summary>
     public static Point KeepInside(Rectangle pet, Rectangle area) => new(
@@ -33,5 +36,15 @@ public static class Motion
         speed += Gravity * seconds;
         y += speed * seconds;
         return y >= floor ? (floor, 0) : (y, speed);
+    }
+
+    /// <summary>Where a jump is after some time, and how long the whole jump takes. It ends exactly on its target.</summary>
+    public static (double X, double Y, double Total) Leap((double X, double Y) from, (double X, double Y) to, double time)
+    {
+        double top = Math.Min(from.Y, to.Y) - Hop;
+        double rise = Math.Sqrt(2 * (from.Y - top) / Gravity), total = rise + Math.Sqrt(2 * (to.Y - top) / Gravity);
+        if (time >= total) return (to.X, to.Y, total);
+        double left = time - rise;
+        return (from.X + (to.X - from.X) * time / total, top + Gravity * left * left / 2, total);
     }
 }

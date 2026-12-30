@@ -1,9 +1,10 @@
 # Implementation plan
 
-Status: M0 measured, M1 to M3 built (2026-12-29); M3 still needs its two-hour run. M4 is next. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasons behind these choices.
+Status: M0 measured, M1 to M4 done (2026-12-30). M5 is next. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasons behind these choices.
 
 ## Rules
 
+- Code is pushed to `github.com/Siddharth8988/Remy` (public), only when asked. Not to the old `remy-productivity` repository.
 - Each milestone ends with a working app and a test you can repeat.
 - Logic gets automated tests. Windows behaviour gets a short manual checklist.
 - A feature is not done because its button exists. No placeholder buttons.
@@ -81,26 +82,51 @@ Can run alongside M3-M10. **In progress with Gemini.** The first base otter is `
 
 ## M3: Behaviour
 
-**Status: built, except the two-hour run.**
+**Status: done.**
 
 Active and idle modes, activity monitor, weighted activity choice with cooldowns, pat, triple-click wake, hiding for full-screen apps.
 
 **Automated:** a simulated day shows no immediate repeats and respects cooldowns; brief CPU spikes do not flip modes; one click pats and three clicks wake.
 **Done when:** Remy runs for two hours without help, stuck states or interruptions.
 
-**How it behaves:** the PC counts as quiet after 90 seconds without input. Remy then does something every 6-20 seconds: grooming, pebbles, looking around or a four-minute nap. While you work it waits 25-70 seconds between activities and never starts a nap. Sustained CPU load above 60% makes it look focused.
+**How it behaves:** the PC counts as quiet after 90 seconds without input. Remy then does something every 6-20 seconds: grooming, pebbles, looking around or a four-minute nap. While you work it waits 12-30 seconds between activities and never starts a nap. Sustained CPU load above 60% makes it look focused.
 
 **Results:** the automated checks include 20 simulated days with no back-to-back repeats, broken cooldowns or stuck states. Real clicks were tested on the desktop. Remy hides for a full-screen window on its own screen, on either monitor, and stays for one on the other screen or for a maximised window.
 
-**Not tested:** the two-hour run, and hiding while the PC is locked.
+Locking the PC hid Remy and unlocking brought it back.
+
+**Two-hour run (2026-12-29, 20:12-22:12): passed.** 120 of 120 checks responding; private memory 57-62 MB and falling slightly; CPU 0.04% on average; no stuck states. The longest plain idle was 3 minutes, on a quiet PC. The run used the build before most of the artwork was added.
+
+**Not tested:** the focused look on a genuinely busy PC.
 
 ## M4: Life among windows
 
+**Status: done (2026-12-30).**
+
 Window tracking, surfaces, walking, jumping, falling, sitting, climbing, hanging, peeking.
+
+**Also in this milestone:**
+
+- Mirror `run-right` for running left.
+- Lower the bubble when Remy lies down; "z z z" floats too high above the sleeping art.
+- Slow the wake animation (about 3 s now) so the eye rub, stretch and yawn can each be seen.
+- Every pose has its own art. The long poses use 256 px cells, so Remy's window is wider than its body; the empty sides let clicks through.
+- Added on request: the eyes and nose follow a near cursor, short chases, being picked up, and landings after a long fall.
+- Touch taskbar icons curiously when the PC is quiet. Desktop icons are left out.
 
 **Automated:** visible-edge calculation for overlapping, maximised and off-screen windows; jump paths land where intended.
 **Manual:** move, minimise and close the window under Remy; test two monitors if available.
 **Done when:** Remy never floats, gets lost off-screen or covers a window's buttons for long.
+
+**How it behaves:** Remy goes on all fours for walks longer than two and a half times its width, and on two legs for shorter ones. While you work, Remy stays on the taskbar and comes down from windows. When the PC is quiet it also hides half off the screen in a bottom corner, reaches for taskbar icons without clicking them, walks, jumps to an edge within reach, climbs the side of a taller window, or peeks over the window it stands on. It rides along when that window moves, and falls when it closes, minimises, maximises or gets covered. It avoids stopping on another window's buttons, and leaves after about six seconds if it ends up there.
+
+**With the cursor:** while Remy stands idle, its eyes and nose follow a cursor within about two and a half body widths. One time in three it runs after it for up to five seconds, at most every 90 seconds, and never off its surface. Picked up, it holds on to the cursor or dangles by the scruff, and swings. After a fall of more than half the screen it lands on all fours, or one time in four hurts itself and complains.
+
+**Results:** the automated checks include 8,000 simulated trips among windows that open, move and close. `dotnet run --project desktop/Remy.Tests -- --live-windows` repeats the manual list on a real window: landing, riding along (at most 8 px behind), minimising, closing and touching a taskbar icon. `--live-play` does the same for the cursor behaviour, with a pretend cursor. Movement is 60 updates per second; CPU 2.1% moving and 0.4% still.
+
+`--live-screens` carries Remy to every monitor (tested at 100% and 150%) and checks that it gets off a window's buttons by itself; that took 9 seconds.
+
+**Not tested live:** Remy choosing its own trips after 90 quiet seconds; the tests start those trips directly.
 
 ## M5: Settings, startup and shortcuts
 

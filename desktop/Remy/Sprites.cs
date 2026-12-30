@@ -7,12 +7,12 @@ using System.Windows.Media.Imaging;
 namespace Remy;
 
 /// <summary>
-/// Loads one image per pose: a single row of 192x208 cells. A pose without an image gets
-/// numbered test frames, so artwork can arrive one pose at a time.
+/// Loads one image per pose: a single row of 192x208 cells, or 256x208 for the long
+/// poses. A pose without an image gets numbered test frames, so artwork can arrive one pose at a time.
 /// </summary>
 public static class Sprites
 {
-    public const int CellWidth = 192, CellHeight = 208;
+    public const int CellWidth = 192, WideCell = 256, CellHeight = 208;
 
     public static Dictionary<Pose, ImageSource[]> Load(string folder) => Clip.All.ToDictionary(
         clip => clip.Key,
@@ -20,8 +20,17 @@ public static class Sprites
         {
             string file = Path.Combine(folder, clip.Value.File + ".png");
             int frames = clip.Value.FrameMs.Length;
-            return File.Exists(file) ? Cut(file, frames) : [.. Enumerable.Range(0, frames).Select(i => TestFrame(clip.Value.File, i, frames))];
+            if (File.Exists(file)) return Cut(file, frames);
+            return [.. Enumerable.Range(0, frames).Select(i => TestFrame(clip.Value.File, i, frames))];
         });
+
+    /// <summary>The idle frames in two layers, so the eyes and nose can move. Made by art/cut_face.py; null when missing.</summary>
+    public static (ImageSource[] Blank, ImageSource[] Features)? LoadFace(string folder)
+    {
+        string blank = Path.Combine(folder, "idle-blank.png"), features = Path.Combine(folder, "idle-features.png");
+        int frames = Clip.All[Pose.Idle].FrameMs.Length;
+        return File.Exists(blank) && File.Exists(features) ? (Cut(blank, frames), Cut(features, frames)) : null;
+    }
 
     static ImageSource[] Cut(string file, int frames)
     {
@@ -30,12 +39,13 @@ public static class Sprites
         row.CacheOption = BitmapCacheOption.OnLoad;
         row.UriSource = new Uri(Path.GetFullPath(file));
         row.EndInit();
-        if (row.PixelWidth != frames * CellWidth || row.PixelHeight != CellHeight)
+        int width = row.PixelWidth == frames * WideCell ? WideCell : CellWidth;
+        if (row.PixelWidth != frames * width || row.PixelHeight != CellHeight)
             throw new InvalidDataException(
                 $"{file} is {row.PixelWidth}x{row.PixelHeight}; {frames} frames need {frames * CellWidth}x{CellHeight}.");
         return [.. Enumerable.Range(0, frames).Select(i =>
         {
-            var cell = new CroppedBitmap(row, new Int32Rect(i * CellWidth, 0, CellWidth, CellHeight));
+            var cell = new CroppedBitmap(row, new Int32Rect(i * width, 0, width, CellHeight));
             cell.Freeze();
             return (ImageSource)cell;
         })];

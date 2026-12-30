@@ -1,8 +1,25 @@
 // Run with: dotnet run --project desktop/Remy.Tests
-// Add "-- --live" to also check hiding on the real desktop (10 seconds).
+// Add "-- --live" to also check hiding on the real desktop (10 seconds), "-- --live-screens [folder]" for
+// a second monitor and getting off buttons (45 seconds), "-- --live-play [folder]" for
+// watching, chasing and carrying (about a minute), or "-- --live-windows [folder]" to
+// check life on a real window instead (about a minute; pictures of that window go to the folder).
 using System.Drawing;
 using System.IO;
 using Remy;
+
+// A plain window in its own process, because Remy ignores windows of its own process.
+if (args is ["--window", ..])
+{
+    var show = new Thread(() => new System.Windows.Application().Run(new System.Windows.Window
+    {
+        Title = "Remy test window", WindowStartupLocation = System.Windows.WindowStartupLocation.Manual,
+        ShowActivated = false, Topmost = true, Background = System.Windows.Media.Brushes.LightSteelBlue,
+    }));
+    show.SetApartmentState(ApartmentState.STA);
+    show.Start();
+    show.Join();
+    return 0;
+}
 
 int failed = 0;
 void Check(string name, bool ok)
@@ -42,6 +59,159 @@ Check("the bubble stays on screen in the corner", Motion.BubbleSpot(new(1728, 92
 Check("no room above: beside, on the roomier side",
     Motion.BubbleSpot(new(100, 0, 192, 208), bubble, area) == new Point(292, 0) &&
     Motion.BubbleSpot(new(1700, 0, 192, 208), bubble, area) == new Point(1500, 0));
+
+// Windows
+var pet = new Size(192, 208);
+AppWindow Win(int id, int x, int y, int w, int h) => new(id, new Rectangle(x, y, w, h));
+Desk On(params AppWindow[] windows) => new(windows, [area], pet);
+string Edges(Desk desk) => string.Join(" ", desk.Surfaces.Where(s => s.Window != 0).Select(s => $"{s.Window}:{s.Left}-{s.Right}@{s.Y}"));
+
+Check("an open window's whole top edge can be used", Edges(On(Win(1, 300, 400, 800, 500))) == "1:300-1100@400");
+Check("a window in front hides part of an edge", Edges(On(Win(1, 200, 300, 300, 400), Win(2, 300, 400, 800, 500))) == "1:200-500@300 2:500-1100@400");
+Check("a window in the middle splits an edge", Edges(On(Win(1, 600, 300, 200, 400), Win(2, 300, 400, 800, 500))) == "1:600-800@300 2:300-600@400 2:800-1100@400");
+Check("a window behind hides nothing", Edges(On(Win(2, 300, 400, 800, 500), Win(1, 200, 300, 1000, 700))).StartsWith("2:300-1100@400"));
+Check("a gap too narrow for Remy is left out", Edges(On(Win(1, 400, 300, 700, 400), Win(2, 300, 400, 800, 500))) == "1:400-1100@300");
+Check("a maximised window has no edge and hides those behind", Edges(On(Win(1, 0, 0, 1920, 1128), Win(2, 300, 400, 800, 500))) == "");
+Check("a window half off screen is cut at the screen's side", Edges(On(Win(1, -400, 400, 800, 500))) == "1:0-400@400");
+Check("a window off screen has no edge", Edges(On(Win(1, 3000, 400, 800, 500), Win(2, 300, 1200, 800, 500))) == "");
+Check("each screen gets its own part and its own floor", new Desk([Win(1, 1500, 400, 900, 300)], [area, new(1920, 0, 1440, 860)], pet).Surfaces
+    .SequenceEqual([new(1, 1500, 1920, 400), new(1, 1920, 2400, 400), new(0, 0, 1920, 1128), new(0, 1920, 3360, 860)]));
+Check("standing on a window's own buttons corner covers nothing", !On(Win(1, 300, 400, 800, 500)).CoversButtons(1000, 400));
+Check("standing in front of another window's buttons is noticed", On(Win(1, 300, 400, 800, 500), Win(2, 200, 330, 900, 500)).CoversButtons(1000, 400));
+Check("buttons that are hidden do not count", !On(Win(1, 300, 200, 800, 700), Win(2, 200, 330, 850, 500)).CoversButtons(1000, 560));
+
+bool lands = true;
+foreach (var (tx, ty) in new[] { (900.0, 1128.0), (700.0, 800.0), (300.0, 1128.0), (500.0, 400.0) })
+{
+    var from = (X: 500.0, Y: 1000.0);
+    double jumpTime = Motion.Leap(from, (tx, ty), 0).Total;
+    var (sx, sy, _) = Motion.Leap(from, (tx, ty), 0);
+    var (ex, ey, _) = Motion.Leap(from, (tx, ty), jumpTime - 1e-6);
+    lands &= Math.Abs(sx - from.X) + Math.Abs(sy - from.Y) < 0.1 && Math.Abs(ex - tx) + Math.Abs(ey - ty) < 0.1 && Motion.Leap(from, (tx, ty), 99) == (tx, ty, jumpTime);
+}
+Check("jumps up, down and sideways start and land where intended", lands);
+
+void Rest(Body b) { for (int i = 0; i < 6000 && b.IsMoving; i++) b.Step(1 / 60.0); }
+Body Standing(double x, double y, Desk desk) { var b = new Body(); b.Drop(x, y, desk); Rest(b); return b; }
+(double, double, IntPtr) At(Body b) => (b.X, b.Y, b.Ground);
+
+var one = On(Win(1, 300, 600, 800, 500));
+Check("dropped above a window, Remy lands on it", At(Standing(700, 300, one)) == (700, 600, 1));
+Check("dropped beside it, Remy lands on the floor", At(Standing(150, 300, one)) == (150, 1128, 0));
+var rider = Standing(700, 300, one);
+rider.See(On(Win(1, 350, 550, 800, 500)));
+Check("Remy rides along when its window moves", !rider.IsMoving && At(rider) == (750, 550, 1));
+rider.See(On(Win(1, 350, 550, 300, 500)));
+Check("a window that shrinks away drops Remy", rider.IsMoving);
+Rest(rider);
+Check("and it lands on the floor", At(rider) == (750, 1128, 0));
+foreach (var (what, after) in new[] { ("closed", On()), ("maximised", On(Win(1, 0, 0, 1920, 1128))), ("covered", On(Win(2, 200, 500, 1000, 600), Win(1, 300, 600, 800, 500))) })
+{
+    var b = Standing(700, 300, one);
+    b.See(after);
+    Rest(b);
+    Check($"Remy falls to the floor when its window is {what}", At(b) == (700, 1128, 0));
+}
+var carried = Standing(1000, 300, one);
+carried.See(On(Win(1, 1500, 600, 800, 500)));
+Rest(carried);
+Check("a window dragged half off screen leaves Remy on the part that shows", At(carried) == (1920, 600, 1));
+var peeker = Standing(700, 300, one);
+peeker.Go([new(Pose.Curious, 700, 704, 5, true)], 1);
+peeker.Step(0.05);
+peeker.Step(0.05);
+bool wasBehind = peeker.Behind && peeker.Y > 600;
+peeker.See(On(Win(1, 310, 600, 800, 500)));
+Check("moving the window ends a peek back on its edge", wasBehind && !peeker.Behind && At(peeker) == (710, 600, 1));
+
+var walker = Standing(300, 1128, On());
+walker.Go([new(Pose.RunRight, 1500, 1128), new(Pose.RunRight, 1300, 1128)], 0);
+bool longWalk = walker.Pose == Pose.AllFours;
+while (walker.X < 1500) walker.Step(1 / 60.0);
+Check("a long walk is on all fours, a short one on two legs", longWalk && walker.Pose == Pose.RunRight);
+Rest(walker);
+Check("both end where they should", At(walker) == (1300, 1128, 0) && walker.Pose is null);
+
+var hunter = Standing(300, 1128, one);
+bool ran = hunter.Follow(900) && hunter.Pose == Pose.AllFours && !hunter.FacesLeft;
+for (int i = 0; i < 60; i++) { hunter.Step(1 / 60.0); hunter.Follow(100); }
+Check("a chase turns around with the cursor", ran && hunter.FacesLeft);
+hunter.Follow(-500);
+Rest(hunter);
+Check("a chase stops at the end of the surface", At(hunter) == (96, 1128, 0) && !hunter.Follow(-500));
+var diver = Standing(700, 300, one);
+Check("a fall knows how far it was", diver.LastDrop == 300);
+diver.Go([new(Pose.Jump, 150, 1128)], 0);
+Rest(diver);
+Check("a jump is not a fall", diver.LastDrop == 0);
+Check("being picked up works from every pose but sleeping and waking", Enum.GetValues<Pose>().All(p => Clip.Allows(p, Pose.Scruff) == p is not (Pose.Sleep or Pose.Wake)));
+var faller = new Behaviour(new Animator(), new Random(1));
+var landings = Enumerable.Range(0, 400).Select(_ => faller.Land(700, 852)).ToList();
+Check("a drop from the top mostly lands on all fours and sometimes hurts", landings.Count(l => l[0].Pose == Pose.Ouch && l[0].Bubble is not null) is > 60 and < 140 && landings.All(l => l[0].Pose is Pose.Ouch or Pose.Land));
+Check("a small drop is nothing special", faller.Land(300, 852) is []);
+var keen = Enumerable.Range(0, 3600).Where(s => faller.WantsToChase(TimeSpan.FromSeconds(s))).ToList();
+Check($"chases stay rare even when the cursor teases ({keen.Count} an hour)", keen.Count is > 20 and <= 40 && keen.Zip(keen.Skip(1)).All(k => k.Second - k.First >= 90));
+
+// A long life among windows that keep opening, moving and closing.
+int trips = 0, bad = 0, climbs = 0, peeks = 0, hides = 0, onWindow = 0;
+for (int seed = 0; seed < 40; seed++)
+{
+    var dice = new Random(seed);
+    var open = new List<AppWindow>();
+    int id = 1;
+    Rectangle[] screens = [area, new(1920, 0, 1440, 860)];
+    Desk Now() => new([.. open], screens, pet);
+    var b = Standing(1800, 1128, Now());
+    for (int turn = 0; turn < 200; turn++)
+    {
+        var desk = Now();
+        b.See(desk);
+        Rest(b);
+        if (Roam.Plan(b, desk, pet, dice, true, []) is { } trip)
+        {
+            trips++;
+            climbs += trip.Legs.Any(l => l.Pose == Pose.Climb) ? 1 : 0;
+            hides += trip.Legs.Any(l => l.X == 0 || l.X == 3360) ? 1 : 0;
+            if (trip.Legs.Any(l => l.Pose == Pose.Peek && !l.Behind && l.X == 1920)) bad++;
+            peeks += trip.Legs.Any(l => l.Behind) ? 1 : 0;
+            var goal = trip.Legs[^1];
+            if (!trip.Legs[0].Behind && desk.CoversButtons(goal.X, goal.Y)) bad++;
+            b.Go(trip.Legs, trip.Target);
+            // Half of the trips are disturbed on the way.
+            for (int i = dice.Next(2) == 0 ? dice.Next(200) : 6000; i > 0 && b.IsMoving; i--) b.Step(1 / 60.0);
+            if (!b.IsMoving && (b.X, b.Y) != (goal.X, goal.Y)) { bad++; Console.WriteLine($"  missed: at {At(b)}, meant {goal}, target {trip.Target}"); }
+        }
+        if (open.Count < 6) open.Insert(0, new(id++, new Rectangle(dice.Next(-300, 3200), dice.Next(-50, 1100), dice.Next(200, 1400), dice.Next(100, 900))));
+        int k = dice.Next(open.Count);
+        if (dice.Next(3) == 0) open.RemoveAt(k);
+        else if (dice.Next(2) == 0) open[k] = open[k] with { Bounds = open[k].Bounds with { X = open[k].Bounds.X + dice.Next(-400, 400), Y = open[k].Bounds.Y + dice.Next(-200, 200) } };
+        desk = Now();
+        b.See(desk);
+        Rest(b);
+        if (b.IsMoving || desk.Under(b.X, b.Y) is not { } s || s.Window != b.Ground || !screens.Any(a => b.X >= a.Left && b.X <= a.Right && b.Y > a.Top && b.Y <= a.Bottom)) { bad++; Console.WriteLine($"  lost: at {At(b)}, over {desk.Under(b.X, b.Y)}"); }
+        if (b.Ground != 0) onWindow++;
+    }
+}
+Check($"{trips} trips ({climbs} climbs, {peeks} peeks, {hides} corners, {onWindow} rests on windows): never floats, gets lost, or stops on buttons", bad == 0 && climbs > 20 && peeks > 100 && hides > 100 && onWindow > 1000);
+
+bool stays = true, touched = false, reaches = true;
+Rectangle[] icons = [new(900, 1128, 44, 72), new(2500, 860, 44, 48)];
+int down = 0;
+var stairs = On(Win(1, 300, 900, 500, 200), Win(2, 700, 600, 600, 500), Win(3, 1400, 300, 400, 800));
+for (int seed = 0; seed < 300; seed++)
+{
+    if (Roam.Plan(Standing(1000, 1128, stairs), stairs, pet, new Random(seed), false, icons) is { } onFloor && onFloor.Legs is not [{ Pose: Pose.RunRight, Y: 1128, X: >= 96 and <= 1824 }]) stays = false;
+    if (Roam.Plan(Standing(500, 700, stairs), stairs, pet, new Random(seed), false, icons) is { } leave && leave.Legs[^1].Y == 1128) down++;
+    if (Roam.Plan(Standing(1000, 1128, stairs), stairs, pet, new Random(seed), true, icons) is { } curious && curious.Legs[^1] is { Pose: Pose.Touch } touch)
+    {
+        touched = true;
+        // Beside the icon on this screen, never the one on the other.
+        reaches &= touch.Y == 1128 && touch.X is > 922 and < 1000;
+    }
+}
+Check("while the user works, Remy only walks along the bottom", stays);
+Check("while the user works, Remy comes down from a window", down == 300);
+Check("when the PC is quiet, Remy goes to touch a taskbar icon on its own screen", touched && reaches);
 
 // States
 var poses = Enum.GetValues<Pose>();
@@ -219,11 +389,14 @@ try
     Check("every pose has all its frames, at the right size", poses.All(p =>
         sprites[p].Length == Clip.All[p].FrameMs.Length && sprites[p].All(f =>
             f is System.Windows.Media.Imaging.BitmapSource b ? (b.PixelWidth, b.PixelHeight) == (192, 208) : (f.Width, f.Height) == (192, 208))));
+    Save("hang.png", 4 * Sprites.WideCell);
+    Check("long poses can have wider cells", Sprites.Load(folder)[Pose.Hang].All(f => ((System.Windows.Media.Imaging.CroppedBitmap)f).PixelWidth == Sprites.WideCell));
+    Check("the app has art for every pose", poses.All(p => File.Exists(Path.Combine(AppContext.BaseDirectory, "Sprites", Clip.All[p].File + ".png"))) && Sprites.Load(Path.Combine(AppContext.BaseDirectory, "Sprites")).Count == poses.Length);
     // A new name, because WPF caches images by path.
-    Save("hang.png", 500);
+    Save("climb.png", 500);
     string error = "";
     try { Sprites.Load(folder); } catch (InvalidDataException e) { error = e.Message; }
-    Check("wrongly sized art is reported by name and size", error.Contains("hang.png") && error.Contains("768x208"));
+    Check("wrongly sized art is reported by name and size", error.Contains("climb.png") && error.Contains("1152x208"));
 }
 finally { Directory.Delete(folder, true); }
 
@@ -257,5 +430,281 @@ if (args is ["--live"])
     ui.Join();
 }
 
+// A trip to every monitor, whatever its scaling, and standing in the way of a window's buttons.
+if (args is ["--live-screens", ..])
+{
+    var ui = new Thread(() =>
+    {
+        var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+        app.Startup += async (_, _) =>
+        {
+            using var child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, "--window"))!;
+            var mouse = new Point(-9999, -9999);
+            var p = new PetWindow { Pointer = () => mouse };
+            try
+            {
+                async Task<bool> Until(Func<bool> done, int ms) { for (int i = 0; i < ms && !done(); i += 20) await Task.Delay(20); return done(); }
+                p.Show();
+                while (child.MainWindowHandle == 0) { await Task.Delay(100); child.Refresh(); }
+                Native.ShowWindow(child.MainWindowHandle, 7);
+                await Until(() => p.Showing == Pose.Idle, 26000);
+
+                var home = System.Windows.Forms.Screen.PrimaryScreen!;
+                foreach (var to in System.Windows.Forms.Screen.AllScreens.OrderBy(s => s.Primary))
+                {
+                    var area = to.WorkingArea;
+                    p.PickUp(Pose.Hold);
+                    mouse = new(area.X + area.Width / 2, area.Bottom - 300);
+                    await Task.Delay(700);
+                    p.LetGo();
+                    await Until(() => !p.Body.IsMoving, 4000);
+                    await Task.Delay(500);
+                    var scale = System.Windows.Media.VisualTreeHelper.GetDpi(p).DpiScaleX;
+                    var box = p.Pet;
+                    var under = new Desk(WindowTracker.Read(), [.. System.Windows.Forms.Screen.AllScreens.Select(s => s.WorkingArea)], box.Size).Under(p.Body.X, p.Body.Y);
+                    Check($"live: on {to.Bounds.Width}x{to.Bounds.Height} at {scale:P0} Remy is {box.Width}x{box.Height} and stands on something",
+                        to.Bounds.Contains(box.X + box.Width / 2, box.Y + box.Height / 2) && Math.Abs(box.Width - 128 * scale) <= 2 && under is not null
+                        // The sitting pose hangs lower on purpose.
+                        && box.Bottom - p.Body.Y is >= 0 and var low && low <= (p.Showing == Pose.Sit ? 48 : 6) * scale);
+                    if (args.Length > 1)
+                    {
+                        using var shot = new Bitmap(500, 420);
+                        using (var g = Graphics.FromImage(shot)) g.CopyFromScreen(p.Pet.X - 150, p.Pet.Y - 150, 0, 0, shot.Size);
+                        shot.Save(Path.Combine(args[1], $"Screen{to.Bounds.Width}.png"));
+                    }
+                }
+
+                // A window low on the screen, with its buttons right behind Remy.
+                var floor = home.WorkingArea;
+                mouse = new(-9999, -9999);
+                await Until(() => p.Showing == Pose.Idle, 13000);
+                Native.ShowWindow(child.MainWindowHandle, 4);
+                Native.SetWindowPos(child.MainWindowHandle, 0, floor.X - 200, floor.Bottom - 90, 700, 400, 0x14);
+                await Task.Delay(300);
+                p.Settle(floor.X + 440, floor.Bottom);
+                bool InWay() => new Desk(WindowTracker.Read(), [floor], p.Pet.Size).CoversButtons(p.Body.X, p.Body.Y);
+                bool blocked = InWay();
+                var since = DateTime.Now;
+                bool left = await Until(() => !InWay() && !p.Body.IsMoving, 25000);
+                Check($"live: Remy gets off a window's buttons by itself ({(DateTime.Now - since).TotalSeconds:F0} s)", blocked && left);
+            }
+            catch (Exception e) { Check($"live: no error ({e})", false); }
+            finally { if (!child.HasExited) child.Kill(); p.Close(); app.Shutdown(); }
+        };
+        app.Run();
+    });
+    ui.SetApartmentState(ApartmentState.STA);
+    ui.Start();
+    ui.Join();
+}
+
+// Being watched, chased and carried, with a pretend cursor so the real one stays free.
+if (args is ["--live-play", ..])
+{
+    var ui = new Thread(() =>
+    {
+        var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+        app.Startup += async (_, _) =>
+        {
+            var p = new PetWindow();
+            try
+            {
+                var screen = System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
+                var mouse = new Point(screen.Left, screen.Top);
+                p.Pointer = () => mouse;
+                p.Show();
+                void Snap(string name)
+                {
+                    if (args.Length < 2) return;
+                    using var shot = new Bitmap(p.Pet.Width + 140, p.Pet.Height + 100);
+                    using (var g = Graphics.FromImage(shot)) g.CopyFromScreen(p.Pet.X - 70, p.Pet.Y - 80, 0, 0, shot.Size);
+                    shot.Save(Path.Combine(args[1], name + ".png"));
+                }
+                async Task<bool> Until(Func<bool> done, int ms) { for (int i = 0; i < ms && !done(); i += 20) await Task.Delay(20); return done(); }
+
+                Check("live: the wake-up ends", await Until(() => p.Showing == Pose.Idle, 26000));
+                Check("live: the eyes rest while the cursor is far", !p.IsGazing);
+                foreach (var (name, dx, dy) in new[] { ("GazeLeft", -150, 0), ("GazeUp", 60, -200) })
+                {
+                    mouse = new(p.Pet.X + 60 + dx, p.Pet.Y + 50 + dy);
+                    // It may choose to chase; that is fine, but then there is nothing to photograph.
+                    if (await Until(() => p.IsGazing, 1500)) { await Task.Delay(400); Snap(name); }
+                }
+                Check("live: the eyes follow a near cursor, or Remy chases it", p.IsGazing || p.Body.IsMoving || p.Showing == Pose.Touch);
+
+                await Until(() => !p.Body.IsMoving && p.Showing == Pose.Idle, 9000);
+                double start = p.Body.X;
+                mouse = new(screen.Left + 100, screen.Bottom - 60);
+                p.StartChase();
+                await Task.Delay(700);
+                Snap("Chase");
+                Check("live: Remy chases the cursor", p.Body.X < start - 60 && p.Body.Pose == Pose.AllFours);
+                Check("live: the chase ends", await Until(() => !p.Body.IsMoving, 7000));
+
+                // Both ways of holding once, then more drops until one hurts; one in four does.
+                bool sore = false;
+                for (int drop = 0; drop < 2 || (drop < 12 && !sore); drop++)
+                {
+                    var how = drop % 2 == 0 ? Pose.Hold : Pose.Scruff;
+                    mouse = new(p.Pet.X + 40, p.Pet.Y + 60);
+                    // A column without windows, if there is one, for a long fall.
+                    var now = new Desk(WindowTracker.Read(), [screen], p.Pet.Size);
+                    int column = Enumerable.Range(1, 40).Select(i => screen.Left + screen.Width * i / 42).FirstOrDefault(x => Enumerable.Range(-6, 13).All(d => now.Below(x + 20 * d, screen.Top) is null or { Window: 0 }), screen.Left + 200);
+                    p.PickUp(how);
+                    for (int i = 0; i < 60; i++)
+                    {
+                        mouse = new(mouse.X + (column - mouse.X) / 10, mouse.Y + (screen.Top + 20 - mouse.Y) / 10);
+                        await Task.Delay(16);
+                        if (i == 14) Snap(how.ToString());
+                    }
+                    var box = p.Pet;
+                    Check($"live: {how} hangs from the cursor", p.Showing == how && mouse.X > box.Left && mouse.X < box.Right && Math.Abs(mouse.Y - box.Top) < 25);
+                    p.LetGo();
+                    mouse = new(screen.Left, screen.Top);
+                    // Any window of the user's in the way makes it a short fall.
+                    bool special = await Until(() => p.Showing is Pose.Land or Pose.Ouch || (!p.Body.IsMoving && p.Body.Ground != 0), 4000);
+                    Check($"live: dropped from the top, it lands on all fours or gets sore ({p.Showing})", special);
+                    sore |= p.Showing == Pose.Ouch;
+                    await Task.Delay(120);
+                    Snap(p.Showing.ToString());
+                    await Until(() => p.Showing == Pose.Idle, 6000);
+                }
+            }
+            catch (Exception e) { Check($"live: no error ({e})", false); }
+            finally { p.Close(); app.Shutdown(); }
+        };
+        app.Run();
+    });
+    ui.SetApartmentState(ApartmentState.STA);
+    ui.Start();
+    ui.Join();
+}
+
+if (args is ["--live-windows", ..])
+{
+    var ui = new Thread(() =>
+    {
+        var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+        app.Startup += async (_, _) =>
+        {
+            using var child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, "--window"))!;
+            var p = new PetWindow { Pointer = () => new(-9999, -9999) };
+            IntPtr win = 0;
+            try
+            {
+                while (child.MainWindowHandle == 0) { await Task.Delay(100); child.Refresh(); }
+                win = child.MainWindowHandle;
+                p.Show();
+                var screen = System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
+                int left = screen.Left + 500, top = screen.Bottom - 520;
+                void Put(int x, int y) => Native.SetWindowPos(win, 0, x, y, 800, 400, 0x14); // No z-order change, no focus.
+                Rectangle Seen()
+                {
+                    // Someone using this PC can minimise the test window.
+                    if (Native.IsIconic(win)) { Console.WriteLine("     (the test window was minimised by someone; restored)"); Native.ShowWindow(win, 4); }
+                    return WindowTracker.Read().First(w => w.Id == win).Bounds;
+                }
+                async Task Still() { for (int i = 0; i < 300 && p.Body.IsMoving; i++) await Task.Delay(50); await Task.Delay(100); }
+                bool OnIt() { var b = p.Pet; var w = Seen(); return p.Body.Ground == win && Math.Abs(b.Bottom - w.Top) <= 6 && b.Right > w.Left && b.X < w.Right; }
+
+                Put(left, top);
+                await Task.Delay(500);
+                p.Settle(left + 300, top - 150);
+                await Still();
+                Check("live: Remy lands on a real window", OnIt());
+
+                int worst = 0;
+                for (int i = 1; i <= 60; i++)
+                {
+                    Put(left + 3 * i, top - i);
+                    await Task.Delay(16);
+                    worst = Math.Max(worst, Math.Abs(p.Pet.Bottom - Seen().Top));
+                }
+                await Task.Delay(300);
+                Check($"live: Remy rides along while it is dragged (at most {worst} px apart)", OnIt() && worst <= 15);
+
+                Native.ShowWindow(win, 7); // Minimise without focus.
+                await Task.Delay(400);
+                await Still();
+                Check("live: minimising drops Remy", p.Body.Ground != win && !p.Body.IsMoving && screen.Contains(p.Pet.X + 96, p.Pet.Y));
+                Native.ShowWindow(win, 4);
+                await Task.Delay(500);
+
+                // The wake-up must be over before Remy changes pose for a trip.
+                await Task.Delay(18000);
+                var poses = new HashSet<Pose>();
+                bool lost = false;
+                p.Settle(left + 300, Seen().Top - 50);
+                await Still();
+                var until = DateTime.Now.AddSeconds(30);
+                while (DateTime.Now < until)
+                {
+                    if (!p.Body.IsMoving && p.Showing != Pose.Sit) p.SetOff(true);
+                    var pose = p.Body.IsMoving ? p.Body.Pose : p.Showing;
+                    if (pose is { } now && poses.Add(now) && args.Length > 1)
+                    {
+                        await Task.Delay(250);
+                        using var shot = new Bitmap(500, 420);
+                        using (var g = Graphics.FromImage(shot)) g.CopyFromScreen(p.Pet.X - 150, p.Pet.Y - 100, 0, 0, shot.Size);
+                        shot.Save(Path.Combine(args[1], $"{now}.png"));
+                    }
+                    await Task.Delay(50);
+                    var box = p.Pet;
+                    lost |= !System.Windows.Forms.Screen.AllScreens.Any(s => Rectangle.Intersect(s.Bounds, box) is var part && part.Width >= box.Width / 2 - 1 && part.Height == box.Height);
+                }
+                await Still();
+                Check($"live: trips keep Remy on screen ({string.Join(", ", poses)})", !lost && poses.Count >= 3);
+
+                p.Settle(Seen().Left + 300, Seen().Top - 50);
+                await Still();
+                child.Kill();
+                await Task.Delay(400);
+                await Still();
+                Check("live: closing the window drops Remy", p.Body.Ground != win && !p.Body.IsMoving);
+
+                var found = await Task.Run(TaskbarIcons.Read);
+                p.Settle(screen.Left + screen.Width / 2, screen.Bottom);
+                await Still();
+                var bare = new Desk([], [screen], p.Pet.Size);
+                var toIcon = Enumerable.Range(0, 200).Select(i => Roam.Plan(p.Body, bare, p.Pet.Size, new Random(i), true, found)).FirstOrDefault(t => t?.Legs[^1].Pose == Pose.Touch);
+                Check($"live: {found.Count} taskbar icons found, with a way to one", toIcon is not null);
+                if (toIcon is { } visit)
+                {
+                    for (int i = 0; i < 160 && p.Showing != Pose.Idle; i++) await Task.Delay(50);
+                    p.Start(visit.Legs, visit.Target);
+                    for (int i = 0; i < 300 && p.Showing != Pose.Touch; i++) await Task.Delay(50);
+                    Check("live: Remy touches it", p.Showing == Pose.Touch);
+                    await Task.Delay(700);
+                    if (args.Length > 1)
+                    {
+                        using var shot = new Bitmap(500, 420);
+                        using (var g = Graphics.FromImage(shot)) g.CopyFromScreen(p.Pet.X - 150, p.Pet.Y - 100, 0, 0, shot.Size);
+                        shot.Save(Path.Combine(args[1], "Touch.png"));
+                    }
+                }
+            }
+            catch (Exception e) { Check($"live: no error ({(child.HasExited || child.MainWindowHandle == 0 ? "the test window was closed" : $"{e.Message} visible={Native.IsWindowVisible(win)} minimised={Native.IsIconic(win)}")})", false); }
+            finally
+            {
+                if (!child.HasExited) child.Kill();
+                p.Close();
+                app.Shutdown();
+            }
+        };
+        app.Run();
+    });
+    ui.SetApartmentState(ApartmentState.STA);
+    ui.Start();
+    ui.Join();
+}
+
 Console.WriteLine(failed == 0 ? "All checks passed." : $"{failed} failed.");
 return failed;
+
+static class Native
+{
+    [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+}
