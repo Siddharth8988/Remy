@@ -338,7 +338,8 @@ public sealed class PetWindow : OverlayWindow
         var pet = Pet;
         double x = cursor.X - (pet.X + pet.Width * 0.44), y = cursor.Y - (pet.Y + pet.Height * 0.34), distance = Math.Sqrt(x * x + y * y);
         bool near = distance < pet.Width * 2.5;
-        if (near && !_cursorNear && _behaviour.WantsToChase(TimeSpan.FromMilliseconds(Environment.TickCount64))) StartChase();
+        var now = TimeSpan.FromMilliseconds(Environment.TickCount64);
+        if (near != _cursorNear && _chaseUntil == 0 && !_body.IsMoving && (near ? _behaviour.WantsToMeet(now) : _behaviour.WantsToChase(now))) StartChase();
         _cursorNear = near;
         if (_chaseUntil != 0) Chase(cursor, pet);
         _watch.Interval = near || _chaseUntil != 0 || IsGazing ? Near : Far;

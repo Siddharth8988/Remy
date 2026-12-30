@@ -36,15 +36,23 @@ public sealed class Behaviour(Animator animator, Random random)
     static readonly string[] Woken = ["Mmh... I'm up, I'm up!", "Oh! Hi! I was just resting my eyes.", "Five more min... okay!"];
 
     static readonly string[] Sore = ["Ow! That HURTS! Hmph!", "Ouch! ...I meant to do that.", "Hmph! The floor moved!", "Owie! I'm NOT crying."];
-    static readonly TimeSpan ChaseCooldown = TimeSpan.FromSeconds(90);
-    TimeSpan? _chased;
+    static readonly TimeSpan StartleCooldown = TimeSpan.FromSeconds(90), ChaseCooldown = TimeSpan.FromSeconds(30);
+    TimeSpan? _startled, _chased;
     static readonly TimeSpan NudgeTime = TimeSpan.FromSeconds(3);
     readonly List<TimeSpan> _nudges = [];
 
-    /// <summary>Call when the cursor comes near. True when Remy feels like running after it.</summary>
+    /// <summary>Call when the cursor comes near. True when Remy goes for it, or is startled if it lands on Remy first.</summary>
+    public bool WantsToMeet(TimeSpan now)
+    {
+        if (!animator.IsResting || now - _startled < StartleCooldown || random.Next(3) != 0) return false;
+        _startled = now;
+        return true;
+    }
+
+    /// <summary>Call when a near cursor gets away. True when Remy feels like running after it, also straight after a tickle.</summary>
     public bool WantsToChase(TimeSpan now)
     {
-        if (!animator.IsResting || now - _chased < ChaseCooldown || random.Next(3) != 0) return false;
+        if (!(animator.IsResting || animator.Pose == Pose.Giggle) || now - _chased < ChaseCooldown || random.Next(2) != 0) return false;
         _chased = now;
         return true;
     }

@@ -149,8 +149,10 @@ var faller = new Behaviour(new Animator(), new Random(1));
 var landings = Enumerable.Range(0, 400).Select(_ => faller.Land(700, 852)).ToList();
 Check("a drop from the top mostly lands on all fours and sometimes hurts", landings.Count(l => l[0].Pose == Pose.Ouch && l[0].Bubble is not null) is > 60 and < 140 && landings.All(l => l[0].Pose is Pose.Ouch or Pose.Land));
 Check("a small drop is nothing special", faller.Land(300, 852) is []);
+var met = Enumerable.Range(0, 3600).Where(s => faller.WantsToMeet(TimeSpan.FromSeconds(s))).ToList();
+Check($"being startled stays rare ({met.Count} an hour)", met.Count is > 20 and <= 40 && met.Zip(met.Skip(1)).All(k => k.Second - k.First >= 90));
 var keen = Enumerable.Range(0, 3600).Where(s => faller.WantsToChase(TimeSpan.FromSeconds(s))).ToList();
-Check($"chases stay rare even when the cursor teases ({keen.Count} an hour)", keen.Count is > 20 and <= 40 && keen.Zip(keen.Skip(1)).All(k => k.Second - k.First >= 90));
+Check($"chases stay rare even when the cursor teases ({keen.Count} an hour)", keen.Count is > 60 and <= 120 && keen.Zip(keen.Skip(1)).All(k => k.Second - k.First >= 30));
 
 // A long life among windows that keep opening, moving and closing.
 int trips = 0, bad = 0, climbs = 0, peeks = 0, hides = 0, onWindow = 0;
@@ -546,9 +548,17 @@ if (args is ["--live-play", ..])
                 Check("live: the eyes follow a near cursor, or Remy chases it", p.IsGazing || p.Body.IsMoving || p.Showing == Pose.Touch);
 
                 await Until(() => !p.Body.IsMoving && p.Showing == Pose.Idle, 9000);
+                // Teases Remy until it goes for it; one time in two it does.
                 double start = p.Body.X;
-                mouse = new(screen.Left + 100, screen.Bottom - 60);
-                p.StartChase();
+                for (int tease = 0; tease < 12 && !p.Body.IsMoving; tease++)
+                {
+                    await Until(() => p.Showing == Pose.Idle, 5000);
+                    start = p.Body.X;
+                    mouse = new(p.Pet.X - p.Pet.Width, p.Pet.Y + 60);
+                    await Task.Delay(300);
+                    mouse = new(screen.Left + 100, screen.Bottom - 60);
+                    await Until(() => p.Body.IsMoving, 300);
+                }
                 await Task.Delay(700);
                 Snap("Chase");
                 Check("live: Remy chases the cursor", p.Body.X < start - 60 && p.Body.Pose == Pose.AllFours);

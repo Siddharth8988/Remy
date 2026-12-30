@@ -39,7 +39,7 @@ public sealed record Clip(string File, int[] FrameMs, Pose[] Next, bool CanInter
         [Pose.Groom] = new("groom", [400, 180, 180, 220, 150, 150, 150, 600], ToIdle),
         [Pose.Touch] = new("touch", [200, 250, 250, 400, 700, 500], [Pose.Idle, Pose.Giggle]),
         // Paws up, laughing, calming down.
-        [Pose.Giggle] = new("giggle", [120, 1100, 350], ToIdle),
+        [Pose.Giggle] = new("giggle", [120, 1100, 350], [Pose.Idle, Pose.AllFours]),
         // Picked up: holding on to the cursor, or dangling by the scruff like a kitten.
         [Pose.Hold] = new("hold", Even(4, 260), ToIdle),
         [Pose.Scruff] = new("scruff", Even(4, 300), ToIdle),
