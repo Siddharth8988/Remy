@@ -35,6 +35,7 @@ public sealed class Behaviour(Animator animator, Random random)
     static readonly string[] AwakePats = ["Hehe!", "That tickles!", "Again, again!"];
     static readonly string[] Woken = ["Mmh... I'm up, I'm up!", "Oh! Hi! I was just resting my eyes.", "Five more min... okay!"];
 
+    static readonly string[] Called = ["You called?", "I'm up! I'm up!", "Right here!"];
     static readonly string[] Sore = ["Ow! That HURTS! Hmph!", "Ouch! ...I meant to do that.", "Hmph! The floor moved!", "Owie! I'm NOT crying."];
     static readonly TimeSpan StartleCooldown = TimeSpan.FromSeconds(90), ChaseCooldown = TimeSpan.FromSeconds(30);
     TimeSpan? _startled, _chased;
@@ -125,9 +126,7 @@ public sealed class Behaviour(Animator animator, Random random)
             _nudges.RemoveAll(at => now - at > NudgeTime);
             _nudges.Add(now);
             if (_nudges.Count < 3) return _nudges.Count == 1 ? Next(AsleepPats) : null;
-            _nudges.Clear();
-            animator.Play(new Step(Pose.Wake, Speed: 2), new Step(Pose.Speak, 3, Next(Woken)));
-            return null;
+            return Wake();
         }
         if (animator.Pose == Pose.Wake) return null;
         // Every further click keeps the laugh going.
@@ -135,6 +134,16 @@ public sealed class Behaviour(Animator animator, Random random)
         // Never cuts off something Remy is already doing, except being startled by the cursor that tickles it.
         else if (animator.IsResting || animator.Pose == Pose.Touch) animator.Play(new Step(Pose.Giggle));
         return count == 1 ? Next(AwakePats) : null;
+    }
+
+    /// <summary>Wakes Remy at once. Returns something to say when it was awake already, or null.</summary>
+    public string? Wake()
+    {
+        if (animator.Pose == Pose.Wake) return null;
+        if (animator.Pose != Pose.Sleep) return Next(Called);
+        _nudges.Clear();
+        animator.Play(new Step(Pose.Wake, Speed: 2), new Step(Pose.Speak, 3, Next(Woken)));
+        return null;
     }
 
     string Next(string[] lines) => lines[_line++ % lines.Length];

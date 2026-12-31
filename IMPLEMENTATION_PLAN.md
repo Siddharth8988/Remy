@@ -1,6 +1,6 @@
 # Implementation plan
 
-Status: M0 measured, M1 to M4 done (2026-12-30). M5 is next. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasons behind these choices.
+Status: M0 measured, M1 to M5 done (2026-12-31). M6 is next. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasons behind these choices.
 
 ## Rules
 
@@ -130,14 +130,30 @@ Window tracking, surfaces, walking, jumping, falling, sitting, climbing, hanging
 
 ## M5: Settings, startup and shortcuts
 
-Saved settings, start with Windows, configurable shortcuts for wake, hide, chat, mute and cancel. Conflicts are reported clearly.
+**Status: done (2026-12-31).**
+
+Saved settings, start with Windows, configurable shortcuts for wake and hide. Conflicts are reported clearly.
+
+**Moved:** the shortcuts for chat and cancel come with M6 and the one for mute with M10, because there is nothing for them to do yet.
 
 **Automated:** settings survive a restart; a damaged settings file is backed up and replaced with defaults; F12 and Windows-key combinations are refused.
 **Done when:** startup works after a real sign-out, and an occupied shortcut gives a helpful message.
 
+**How it behaves:** "Settings..." in the tray menu opens a small window. `Ctrl+Alt+R` wakes Remy, and also brings it back when hidden from the tray. The hide shortcut is empty until you choose one. A shortcut needs at least two of Ctrl, Alt and Shift, so that keys like Ctrl+C keep working in other apps. If a shortcut is already taken when Remy starts, a tray message says so.
+
+Shortcuts are saved in `%LOCALAPPDATA%\Remy\settings.json`. Starting with Windows is not in that file; the `Run` registry entry itself is the setting. It points to the `Remy.exe` that was running when you saved, so turn it on from the Release build: `desktop\Remy\bin\Release\net10.0-windows\Remy.exe`. Do not delete or move that folder while it is on.
+
+**Results:** the automated checks cover the list above, plus a file that is in use, shortcuts that are taken or swapped, and turning startup on and off under a separate test key.
+
+The Release app was then checked live by a script: the window opens from the tray menu; F12, a Windows-key combination and a shortcut held by another program each give their message and save nothing; both shortcuts work; settings and startup survive a restart; a damaged file is replaced and backed up. The live tests from M2 to M4 still pass.
+
+The user then confirmed it with Remy started from their own terminal, including a real sign-out and sign-in.
+
+**Not tested live:** the tray message for a shortcut that is already taken when Remy starts.
+
 ## M6: Conversation
 
-Ollama connection, thinking animation, speech bubble, expanded chat, cancel, status display and local memory with view, edit and clear.
+Ollama connection, thinking animation, speech bubble, expanded chat, cancel, shortcuts for chat and cancel, status display and local memory with view, edit and clear.
 
 **Automated:** a fake server covers success, slow reply, dropped connection, missing model and cancel.
 **Manual:** stop Ollama during a reply.
@@ -168,7 +184,7 @@ Permission request, polling, turn and point, short bubble.
 
 ## M10: Voice and sound
 
-Speech output with mouth movement, push-to-talk input, sound effects, separate volumes and mute. Sound files need a source and licence.
+Speech output with mouth movement, push-to-talk input, sound effects, separate volumes, and mute with its shortcut. Sound files need a source and licence.
 
 **Automated:** mute silences everything; the microphone closes on release, cancel and error.
 **Done when:** voice works offline and the microphone is visibly on only while held.

@@ -6,6 +6,7 @@
 using System.Drawing;
 using System.IO;
 using Remy;
+using Shortcut = Remy.Shortcut;
 
 // A plain window in its own process, because Remy ignores windows of its own process.
 if (args is ["--window", ..])
@@ -378,6 +379,84 @@ Check("and then it calms down", napper.IsResting);
 var thinker = new Animator();
 thinker.Play(new Step(Pose.Think, 0));
 Check("a pat does not interrupt thinking", new Behaviour(thinker, new Random(1)).Click(TimeSpan.Zero, 1) is not null && thinker.Pose == Pose.Think);
+
+Check("the shortcut wakes a sleeping Remy at once", Called(new Step(Pose.Sleep, 0)) is (null, Pose.Wake));
+Check("the shortcut leaves a waking Remy alone", Called(new Step(Pose.Wake)) is (null, Pose.Wake));
+Check("an awake Remy answers without stopping", Called(new Step(Pose.Think, 0)) is (not null, Pose.Think));
+(string?, Pose) Called(Step doing)
+{
+    var animator = new Animator(doing);
+    return (new Behaviour(animator, new Random(1)).Wake(), animator.Pose);
+}
+
+// Settings, shortcuts and startup
+Check("good shortcuts are accepted, however they are written",
+    new[] { "Ctrl+Alt+R", "alt + ctrl + r", "Ctrl+Shift+5", "Ctrl+Alt+Space", "Shift+Alt+F11" }.All(s => Shortcut.Problem(s) is null));
+Check("F12 is refused, with or without other keys", new[] { "F12", "Ctrl+Alt+F12", "ctrl+shift+f12" }.All(s => Shortcut.Problem(s)!.Contains("F12")));
+Check("Windows-key shortcuts are refused", new[] { "Win+R", "Windows+Ctrl+Alt+R" }.All(s => Shortcut.Problem(s)!.Contains("Windows key")));
+Check("shortcuts other apps rely on are refused", new[] { "Ctrl+C", "Alt+F4", "F5" }.All(s => Shortcut.Problem(s)!.Contains("at least two")));
+Check("nonsense is refused", new[] { "", " ", "R", "hello", "Ctrl+Alt", "Ctrl+Alt+", "Ctrl+Alt+5000", "+", "Ctrl+Alt+R+T" }.All(s => Shortcut.Problem(s) is not null));
+Check("the default settings are valid", new Settings().Problem() is null && new Settings().WakeShortcut == "Ctrl+Alt+R");
+Check("one shortcut cannot do two things", new Settings { HideShortcut = "alt+ctrl+r" }.Problem() is not null);
+
+string home = Directory.CreateTempSubdirectory("remy").FullName, saved = Path.Combine(home, "Remy", "settings.json");
+try
+{
+    string[] Backups() => Directory.GetFiles(home, "*damaged*", SearchOption.AllDirectories);
+    Check("without a file, the defaults are used", Settings.Load(saved, out var quiet) == new Settings() && quiet is null);
+    var chosen = new Settings { WakeShortcut = "Ctrl+Shift+F9", HideShortcut = "Ctrl+Alt+H" };
+    chosen.Save(saved);
+    chosen.Save(saved);
+    Check("settings survive a restart", Settings.Load(saved, out quiet) == chosen && quiet is null && Backups().Length == 0);
+    Check("the file is readable", File.ReadAllText(saved).Contains("\"Ctrl+Shift+F9\""));
+    File.WriteAllText(saved, "{}");
+    Check("a missing setting gets its default", Settings.Load(saved, out quiet) == new Settings() && quiet is null);
+    foreach (var broken in new[] { "", "{ \"WakeShortcut\": \"Ctrl", "null", "{ \"WakeShortcut\": null }", "{ \"WakeShortcut\": \"F12\" }" })
+    {
+        File.WriteAllText(saved, broken);
+        var read = Settings.Load(saved, out var notice);
+        Check($"a damaged file is backed up and replaced: {broken}", read == new Settings() && notice is not null
+            && Backups() is [var backup] && File.ReadAllText(backup) == broken && Settings.Load(saved, out quiet) == read && quiet is null);
+        foreach (var old in Backups()) File.Delete(old);
+    }
+    chosen.Save(saved);
+    using (File.Open(saved, FileMode.Open, FileAccess.Read, FileShare.None))
+        Check("a file in use is not treated as damaged", Settings.Load(saved, out var notice) == new Settings() && notice is not null);
+    Check("and keeps its contents", Settings.Load(saved, out _) == chosen && Backups().Length == 0);
+}
+finally { Directory.Delete(home, true); }
+
+// A key of its own, so the real Run list is left alone.
+const string testKey = @"Software\Remy.Tests";
+try
+{
+    Check("starting with Windows is off at first", !Startup.IsOn(testKey));
+    Startup.Set(true, testKey);
+    using (var run = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(testKey)!)
+        Check("on: the entry is a quoted path to a real Remy.exe", Startup.IsOn(testKey) && run.GetValue("Remy") is string entry
+            && entry.StartsWith('"') && entry.EndsWith("Remy.exe\"") && File.Exists(entry.Trim('"')));
+    Startup.Set(false, testKey);
+    Startup.Set(false, testKey);
+    Check("off: the entry is gone", !Startup.IsOn(testKey));
+}
+finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(testKey, false); }
+
+var keyboard = new Thread(() =>
+{
+    const string rare = "Ctrl+Alt+Shift+F23";
+    using var ours = new Hotkeys(() => { }, () => { });
+    using (var theirs = new Hotkeys(() => { }))
+    {
+        Check("a free shortcut is accepted", theirs.Set(rare) is null);
+        Check("a shortcut in use is named in the message", ours.Set("", rare) is { } taken && taken.Contains("Another app already uses " + rare));
+    }
+    Check("it is free again once the other app closes", ours.Set("", rare) is null);
+    Check("setting the same shortcut again is fine", ours.Set(rare, "") is null);
+    Check("two shortcuts can be swapped", ours.Set(rare, "Ctrl+Alt+Shift+F22") is null && ours.Set("Ctrl+Alt+Shift+F22", rare) is null);
+});
+keyboard.SetApartmentState(ApartmentState.STA);
+keyboard.Start();
+keyboard.Join();
 
 var reading = new SignalReader();
 Thread.Sleep(300);

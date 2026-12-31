@@ -59,7 +59,8 @@ Electron and Tauri memory use was **not measured**, so memory is not claimed as 
 Remy.exe (one process)
   UI thread    Overlay window -> Animator -> Behaviour -> Motion
                Window tracker, activity monitor, bubble, tray icon
-               Later: chat and settings windows
+               Settings window, shortcuts
+               Later: chat window
   Background   Frame clock, taskbar icon search
                Later: notification poll, assistant -> permission gate -> tools
         |
@@ -84,6 +85,7 @@ One application project and one test project. The 18 modules in the spec become 
 | `Body`, `Motion` | Where Remy is, trips, falling and jumping |
 | `Desk`, `Roam` | The edges Remy can stand on, and where it goes next |
 | `WindowTracker`, `TaskbarIcons`, `Signals` | Reading Windows: window positions, icon positions, activity |
+| `Settings`, `SettingsWindow`, `Shortcut`, `Startup` | What the user chose, the window to change it, shortcuts, and starting with Windows |
 | `PetWindow`, `BubbleWindow`, `OverlayWindow`, `FrameClock` | The windows on screen and the movement clock |
 
 The first four rows make no Windows calls except to load images, so tests can run them without a desktop.

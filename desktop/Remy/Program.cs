@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.IO;
+using System.Security;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -19,12 +20,49 @@ static class Program
         // These windows are tiny; drawing on the CPU halves memory use and costs no more time.
         RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
         var pet = new PetWindow();
+        var settings = Settings.Load(Settings.DefaultFile, out var notice);
+        using var hotkeys = new Hotkeys(pet.Wake, pet.ToggleVisible);
+        string? UseShortcuts(Settings s) => hotkeys.Set(s.WakeShortcut, s.HideShortcut);
+
+        string? Save(Settings next, bool startWithWindows)
+        {
+            if ((next.Problem() ?? UseShortcuts(next)) is { } problem)
+            {
+                UseShortcuts(settings);
+                return problem;
+            }
+            try
+            {
+                next.Save(Settings.DefaultFile);
+                Startup.Set(startWithWindows);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or SecurityException)
+            {
+                UseShortcuts(settings);
+                return $"The settings could not be saved. {e.Message}";
+            }
+            settings = next;
+            return null;
+        }
+
+        SettingsWindow? window = null;
+        void OpenSettings()
+        {
+            if (window is null)
+            {
+                window = new SettingsWindow(settings, Startup.IsOn(), Save);
+                window.Closed += (_, _) => window = null;
+                window.Show();
+            }
+            window.Activate();
+        }
 
         using var icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
         using var menu = new Forms.ContextMenuStrip();
         var toggle = menu.Items.Add("Hide Remy");
         toggle.Click += (_, _) => pet.ToggleVisible();
         menu.Opening += (_, _) => toggle.Text = pet.HiddenByUser ? "Show Remy" : "Hide Remy";
+        menu.Items.Add("Settings...").Click += (_, _) => OpenSettings();
         menu.Items.Add("Exit").Click += (_, _) => app.Shutdown();
         using var tray = new Forms.NotifyIcon { Icon = icon, Text = "Remy", ContextMenuStrip = menu, Visible = true };
 
@@ -33,6 +71,8 @@ static class Program
             pet.Log = line => File.AppendAllText(log, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}\n");
 
         pet.Show();
+        notice = string.Join("\n", new[] { notice, UseShortcuts(settings) }.OfType<string>());
+        if (notice != "") tray.ShowBalloonTip(10_000, "Remy", notice, Forms.ToolTipIcon.Warning);
         // Diagnostics: Remy.exe --measure <file>
         if (args is ["--measure", var file])
             app.Startup += async (_, _) => { await pet.MeasureAsync(file); app.Shutdown(); };

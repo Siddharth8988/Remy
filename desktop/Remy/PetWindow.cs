@@ -182,6 +182,15 @@ public sealed class PetWindow : OverlayWindow
         ShowFrame();
     }
 
+    /// <summary>For the shortcut. Also brings back a Remy the user hid.</summary>
+    public void Wake()
+    {
+        if (HiddenByUser) ToggleVisible();
+        if (!IsVisible) return;
+        Remark(_behaviour.Wake());
+        ShowFrame();
+    }
+
     /// <summary>The body bounces and rocks with laughter, less and less.</summary>
     void Shake()
     {
