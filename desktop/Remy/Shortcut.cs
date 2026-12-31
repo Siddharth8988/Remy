@@ -34,7 +34,7 @@ public static class Shortcut
 /// <summary>Shortcuts that work in every app. Each action goes with the shortcut in the same place.</summary>
 public sealed class Hotkeys : IDisposable
 {
-    readonly HwndSource _window = new(new HwndSourceParameters("Remy shortcuts") { ParentWindow = MessageOnly });
+    readonly HwndSource _window = new(new HwndSourceParameters("Remy shortcuts") { ParentWindow = MessageOnly, WindowStyle = 0 });
     readonly Action[] _actions;
 
     public Hotkeys(params Action[] actions)

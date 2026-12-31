@@ -28,6 +28,17 @@ public static class Motion
         return KeepInside(new Rectangle(new Point(x, y), bubble), area);
     }
 
+    /// <summary>Beside the pet on the roomier side, clear of its speech bubble.</summary>
+    public static Point ChatSpot(Rectangle pet, Size chat, Rectangle area)
+    {
+        // The bubble is wider than Remy.
+        int gap = pet.Width * 2 / 5;
+        int x = pet.X - area.Left > area.Right - pet.Right ? pet.X - gap - chat.Width : pet.Right + gap;
+        // Near the top of the screen, the bubble may be on that side too.
+        int y = pet.Y - area.Top < pet.Height ? pet.Bottom : pet.Bottom - chat.Height;
+        return KeepInside(new Rectangle(new Point(x, y), chat), area);
+    }
+
     /// <summary>One step of a fall. Speed returns to 0 on landing.</summary>
     public static (double Y, double Speed) Fall(double y, double speed, double seconds, double floor)
     {

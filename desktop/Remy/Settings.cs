@@ -1,30 +1,27 @@
 using System.IO;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 
 namespace Remy;
 
 /// <summary>What the user chose, kept as plain JSON. Starting with Windows is not here: the registry already remembers it.</summary>
 public sealed record Settings
 {
-    public static readonly string DefaultFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Remy", "settings.json");
-    // Refuses null, which would otherwise slip past the types. The encoder keeps "+" readable.
-    static readonly JsonSerializerOptions Json = new()
-    {
-        WriteIndented = true, RespectNullableAnnotations = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
+    public static readonly string DefaultFile = SavedFile.InFolder("settings.json");
 
     /// <summary>Empty means no shortcut.</summary>
     public string WakeShortcut { get; init; } = "Ctrl+Alt+R";
     public string HideShortcut { get; init; } = "";
+    public string ChatShortcut { get; init; } = "Ctrl+Alt+C";
+    public string CancelShortcut { get; init; } = "Ctrl+Alt+X";
+
+    string[] Used => [.. new[] { WakeShortcut, HideShortcut, ChatShortcut, CancelShortcut }.Where(s => s != "")];
 
     /// <summary>Says what is wrong with these settings, or null.</summary>
     public string? Problem()
     {
-        foreach (var text in new[] { WakeShortcut, HideShortcut })
-            if (text != "" && Shortcut.Problem(text) is { } problem) return problem;
-        return WakeShortcut != "" && HideShortcut != "" && Shortcut.Same(WakeShortcut, HideShortcut)
-            ? "Waking and hiding need different shortcuts." : null;
+        var used = Used;
+        if (used.Select(Shortcut.Problem).FirstOrDefault(p => p is not null) is { } problem) return problem;
+        return used.FirstOrDefault(a => used.Count(b => Shortcut.Same(a, b)) > 1) is { } twice
+            ? $"{twice} is used twice. Each action needs its own shortcut." : null;
     }
 
     /// <summary>Reads the file. A damaged one is kept as a backup and replaced with defaults.</summary>
@@ -35,15 +32,10 @@ public sealed record Settings
         var defaults = new Settings();
         try
         {
-            if (!File.Exists(file)) return defaults;
-            try
-            {
-                if (JsonSerializer.Deserialize<Settings>(File.ReadAllText(file), Json) is { } read && read.Problem() is null) return read;
-            }
-            catch (JsonException) { }
-            string backup = Path.ChangeExtension(file, $"damaged-{DateTime.Now:yyyyMMdd-HHmmss}.json");
-            File.Move(file, backup);
-            notice = $"The settings file was damaged, so Remy went back to the defaults. The old file is now {Path.GetFileName(backup)}.";
+            // A shortcut used twice is not damage: a new default can match one that was chosen earlier.
+            if (SavedFile.Read<Settings>(file, s => s.Used.All(u => Shortcut.Problem(u) is null), out var backup) is { } read) return read;
+            if (backup is null) return defaults;
+            notice = $"The settings file was damaged, so Remy went back to the defaults. The old file is now {backup}.";
             defaults.Save(file);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -53,11 +45,5 @@ public sealed record Settings
         return defaults;
     }
 
-    public void Save(string file)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        // Written beside it first, so a crash cannot leave half a file.
-        File.WriteAllText(file + ".new", JsonSerializer.Serialize(this, Json));
-        File.Move(file + ".new", file, true);
-    }
+    public void Save(string file) => SavedFile.Write(file, this);
 }

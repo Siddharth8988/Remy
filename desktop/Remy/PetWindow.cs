@@ -32,6 +32,10 @@ public sealed class PetWindow : OverlayWindow
     bool _entering;
     readonly ScaleTransform _squash = new(1, 1);
     string? _remark;
+    // The conversation: the pose to hold and the words in the bubble, until the timer ends them.
+    readonly DispatcherTimer _talkTimer = new();
+    Pose? _talking;
+    string? _words;
     bool _keepAway, _dragged, _movedAsleep;
     int _clicks;
     const int ClickSlack = 5;
@@ -114,12 +118,14 @@ public sealed class PetWindow : OverlayWindow
                 _movedAsleep = false;
                 if (_body.Ground != IntPtr.Zero && !_body.IsMoving && !IsHeld) _behaviour.FindItselfHigh();
             }
+            KeepTalking();
             ShowFrame();
         };
         // Runs while hidden too, to notice when a full-screen app closes.
         _senses.Tick += (_, _) => Sense();
         _senses.Start();
         _remarkTimer.Tick += (_, _) => Remark(null);
+        _talkTimer.Tick += (_, _) => Talk(null);
         _leaving.Tick += (_, _) => UpdateVisible();
         _watch.Tick += (_, _) => Watch();
         // Another monitor's scaling changes Remy's size, but its feet stay put.
@@ -163,7 +169,7 @@ public sealed class PetWindow : OverlayWindow
     void ShowBubble()
     {
         if (!IsVisible) return;
-        _bubble.Say(_remark ?? _animator.Bubble);
+        _bubble.Say(_remark ?? _words ?? _animator.Bubble);
         PlaceBubble();
     }
 
@@ -174,6 +180,38 @@ public sealed class PetWindow : OverlayWindow
         _remark = text;
         if (text is not null) _remarkTimer.Start();
         ShowBubble();
+    }
+
+    /// <summary>For the conversation: holds a pose and shows these words, for some time or until the next call. Null ends it.</summary>
+    public void Talk(Pose? pose, string? words = null, TimeSpan? time = null)
+    {
+        _talkTimer.Stop();
+        (_talking, _words) = (pose, words);
+        if (time is { } limit)
+        {
+            _talkTimer.Interval = limit;
+            _talkTimer.Start();
+        }
+        if (pose is not null && IsVisible && !IsHeld)
+        {
+            _chaseUntil = 0;
+            if (_body.Pose is Pose.RunRight or Pose.AllFours)
+            {
+                _body.Stop();
+                Arrive();
+            }
+        }
+        var before = _animator.Pose;
+        KeepTalking();
+        // ShowFrame restarts the frame's time, so calling it for every word would freeze the mouth.
+        if (_animator.Pose != before) ShowFrame();
+        else ShowBubble();
+    }
+
+    /// <summary>Goes back to the conversation as soon as nothing is in the way.</summary>
+    void KeepTalking()
+    {
+        if (_talking is null || (IsVisible && !IsHeld && !_body.IsMoving && !_leaving.IsEnabled)) _behaviour.Talk(_talking);
     }
 
     void Sense()
@@ -292,7 +330,9 @@ public sealed class PetWindow : OverlayWindow
         if (!_bubble.IsVisible) return;
         var pet = Pet;
         int empty = _animator.Pose == Pose.Sleep ? (int)(pet.Height * LyingGap) : 0;
-        _bubble.MoveTo(Motion.BubbleSpot(pet with { Y = pet.Y + empty, Height = pet.Height - empty }, _bubble.Bounds.Size, Area));
+        pet = pet with { Y = pet.Y + empty, Height = pet.Height - empty };
+        _bubble.MoveTo(Motion.BubbleSpot(pet, _bubble.Bounds.Size, Area));
+        _bubble.PointAt(pet);
     }
 
     /// <summary>Remy itself. The window is wider, with empty sides for the long poses; clicks pass through those.</summary>
@@ -333,6 +373,7 @@ public sealed class PetWindow : OverlayWindow
         _frameTimer.Stop();
         _senses.Stop();
         _remarkTimer.Stop();
+        _talkTimer.Stop();
         _leaving.Stop();
         _watch.Stop();
         _bubble.Close();

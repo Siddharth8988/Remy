@@ -38,16 +38,17 @@ public abstract class OverlayWindow : Window
         SetWindowLongPtr(_handle, ExStyle, style);
     }
 
-    public Rectangle Bounds
+    public Rectangle Bounds => BoundsOf(_handle);
+
+    public void MoveTo(Point p) => Move(_handle, p);
+
+    internal static Rectangle BoundsOf(IntPtr window)
     {
-        get
-        {
-            GetWindowRect(_handle, out var r);
-            return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
-        }
+        GetWindowRect(window, out var r);
+        return Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
     }
 
-    public void MoveTo(Point p) => SetWindowPos(_handle, IntPtr.Zero, p.X, p.Y, 0, 0, NoSize | NoZOrder | NoActivatePos);
+    internal static void Move(IntPtr window, Point p) => SetWindowPos(window, IntPtr.Zero, p.X, p.Y, 0, 0, NoSize | NoZOrder | NoActivatePos);
 
     /// <summary>Above other windows that also stay on top, such as the taskbar.</summary>
     public void PutOnTop() => SetWindowPos(_handle, AlwaysOnTop, 0, 0, 0, 0, NoSize | NoMove | NoActivatePos);

@@ -1,6 +1,6 @@
 # Proposed architecture
 
-Status: in use. Written 2026-12-27, updated 2026-12-30 to match the code after M4.
+Status: in use. Written 2026-12-27, updated 2026-12-31 to match the code after M6.
 
 **Recommendation:** one C# / .NET 10 WPF process, a small transparent window that moves around the desktop, and Ollama as a separate local service.
 
@@ -59,10 +59,9 @@ Electron and Tauri memory use was **not measured**, so memory is not claimed as 
 Remy.exe (one process)
   UI thread    Overlay window -> Animator -> Behaviour -> Motion
                Window tracker, activity monitor, bubble, tray icon
-               Settings window, shortcuts
-               Later: chat window
+               Settings window, shortcuts, chat window -> assistant
   Background   Frame clock, taskbar icon search
-               Later: notification poll, assistant -> permission gate -> tools
+               Later: notification poll, permission gate -> tools
         |
         +-- http://127.0.0.1:11434 -> Ollama (separate process)
 ```
@@ -86,11 +85,14 @@ One application project and one test project. The 18 modules in the spec become 
 | `Desk`, `Roam` | The edges Remy can stand on, and where it goes next |
 | `WindowTracker`, `TaskbarIcons`, `Signals` | Reading Windows: window positions, icon positions, activity |
 | `Settings`, `SettingsWindow`, `Shortcut`, `Startup` | What the user chose, the window to change it, shortcuts, and starting with Windows |
+| `Ollama`, `Conversation`, `Memory` | Talking to the model, what it gets to see, and the facts the user asked to keep |
+| `ChatWindow` | The chat box: questions, answers, status and the memory editor |
+| `SavedFile` | Reading and writing the JSON files, with a backup of damaged ones |
 | `PetWindow`, `BubbleWindow`, `OverlayWindow`, `FrameClock` | The windows on screen and the movement clock |
 
 The first four rows make no Windows calls except to load images, so tests can run them without a desktop.
 
-**Key rule:** the character never waits for the assistant. The assistant only sends events such as `Thinking`, `Speaking` and `Failed`. If Ollama is missing or crashes, Remy keeps living.
+**Key rule:** the character never waits for the assistant. The chat window only tells it which pose to hold and what to say (`PetWindow.Talk`). The network calls are asynchronous, so they share the UI thread without blocking it. If Ollama is missing or crashes, Remy keeps living.
 
 ## 5. Character
 
@@ -148,11 +150,12 @@ Taskbar icons are found through Windows UI Automation, by position only. It can 
 
 `qwen3.5:2b` exists in Ollama's library. The page lists text **and image** input, tool use and thinking, at 2.7-3.1 GB. A separate vision model is therefore not needed. It read a made-up code error correctly in M0; its quality on real screenshots is **unverified** (M8).
 
-- Load the model when chat opens, not at startup. Unload it after a few idle minutes with `keep_alive`.
-- Use a 4096-token context and turn thinking off for ordinary chat.
-- Stream replies, allow cancelling, and use timeouts.
+- Load the model when chat opens, not at startup. Unload it after 5 idle minutes with `keep_alive`. Loading takes about 6 seconds.
+- Use a 4096-token context and turn thinking off for ordinary chat. The temperature is 0.2, because the model makes things up at its default of 1.
+- Stream replies, allow cancelling, and use timeouts. Cancelling closes the connection, which also stops Ollama's work.
+- Send only the latest 6,000 characters of the conversation, so that the memory and the reply fit too.
 - If the model is missing, say so. Never switch models silently.
-- Set `OLLAMA_NO_CLOUD=1` so the service stays local.
+- `OLLAMA_NO_CLOUD=1` would keep the whole service local. It is not set, as the user chose; Remy only asks for a local model.
 
 ### Tools and permissions
 
@@ -189,7 +192,7 @@ Search therefore scans on request and keeps no index of its own. For C:, it uses
 | Notifications | Poll every few seconds; compare IDs only, never read the text | The docs ask for an app-package capability, so this could change. Fallback: a small identity package |
 | Pointing at a notification | Point to the lower-right corner | No API for the pop-up's position was found, so this is approximate |
 | Speech output | Built-in offline voice, raised in pitch | Whether it sounds cute is your call |
-| Speech input | Push-to-talk with local `whisper.cpp`, base model | Windows' own API needs an app package, and its free dictation is online |
+| Speech input | Push-to-talk, or "Hey Remy" when turned on (how to spot it offline is **unverified**, M10), with local `whisper.cpp`, base model | Windows' own API needs an app package, and its free dictation is online |
 
 Settings, memory and logs are plain JSON files in `%LOCALAPPDATA%\Remy`. Screenshots, recordings and notification text are never saved.
 

@@ -3,7 +3,8 @@
 // a second monitor and getting off buttons (45 seconds), "-- --live-play [folder]" for
 // watching, chasing and carrying (about a minute), "-- --live-moods [folder]" for looking at a working
 // window, sitting on the taskbar and the pebble (about 45 seconds), "-- --live-alone" to
-// log what it chooses by itself (4 minutes), or "-- --live-windows [folder]" to
+// log what it chooses by itself (4 minutes), "-- --live-chat [folder]" for the chat with a pretend Ollama
+// (under a minute), "-- --live-ollama [folder]" for the real one, which must be stopped when asked (1 minute), or "-- --live-windows [folder]" to
 // check life on a real window instead (about a minute; pictures of that window go to the folder).
 using System.Drawing;
 using System.IO;
@@ -62,6 +63,11 @@ Check("the bubble stays on screen in the corner", Motion.BubbleSpot(new(1728, 92
 Check("no room above: beside, on the roomier side",
     Motion.BubbleSpot(new(100, 0, 192, 208), bubble, area) == new Point(292, 0) &&
     Motion.BubbleSpot(new(1700, 0, 192, 208), bubble, area) == new Point(1500, 0));
+
+var box = new Size(400, 100);
+Check("the chat opens beside Remy, on the roomier side, level with its feet",
+    Motion.ChatSpot(new(100, 920, 192, 208), box, area) == new Point(368, 1028) && Motion.ChatSpot(new(1700, 500, 192, 208), box, area) == new Point(1224, 608));
+Check("near the top of the screen it stays clear of the bubble", Motion.ChatSpot(new(100, 50, 192, 208), box, area) == new Point(368, 258));
 
 // Windows
 var pet = new Size(192, 208);
@@ -463,6 +469,30 @@ HashSet<Pose> Shown(Pose from, Func<Behaviour, string> act)
     return (new Behaviour(animator, new Random(1)).Wake(), animator.Pose);
 }
 
+// Conversation poses
+bool held = true, ended = true;
+foreach (var start in poses)
+    foreach (var talk in new[] { Pose.Think, Pose.Speak, Pose.Confused })
+    {
+        var animator = new Animator(new Step(start, start is Pose.Sleep or Pose.Hold ? 0 : 1));
+        var behaviour = new Behaviour(animator, new Random(1));
+        // As the window does it: again after every frame.
+        for (int i = 0; i < 60; i++) { behaviour.Talk(talk); animator.Advance(); }
+        held &= animator.Pose == talk;
+        behaviour.Talk(null);
+        ended &= animator.IsResting || animator.Pose == Pose.Idle;
+        Finish(animator);
+        ended &= animator.IsResting;
+    }
+Check("Remy can think, speak and be confused, whatever it was doing", held);
+Check("and goes back to its own life afterwards", ended);
+var hasty = new Animator(new Step(Pose.Groom));
+var hastyMind = new Behaviour(hasty, new Random(1));
+hastyMind.Talk(Pose.Think);
+hastyMind.Talk(null);
+Finish(hasty);
+Check("a reply stopped at once leaves no thinking behind", hasty.IsResting);
+
 // Settings, shortcuts and startup
 Check("good shortcuts are accepted, however they are written",
     new[] { "Ctrl+Alt+R", "alt + ctrl + r", "Ctrl+Shift+5", "Ctrl+Alt+Space", "Shift+Alt+F11" }.All(s => Shortcut.Problem(s) is null));
@@ -483,6 +513,9 @@ try
     chosen.Save(saved);
     Check("settings survive a restart", Settings.Load(saved, out quiet) == chosen && quiet is null && Backups().Length == 0);
     Check("the file is readable", File.ReadAllText(saved).Contains("\"Ctrl+Shift+F9\""));
+    File.WriteAllText(saved, "{ \"HideShortcut\": \"Ctrl+Alt+C\" }");
+    Check("an older choice that matches a new default is kept, and reported", Settings.Load(saved, out quiet) is { HideShortcut: "Ctrl+Alt+C" } older
+        && quiet is null && Backups().Length == 0 && older.Problem()!.Contains("twice"));
     File.WriteAllText(saved, "{}");
     Check("a missing setting gets its default", Settings.Load(saved, out quiet) == new Settings() && quiet is null);
     foreach (var broken in new[] { "", "{ \"WakeShortcut\": \"Ctrl", "null", "{ \"WakeShortcut\": null }", "{ \"WakeShortcut\": \"F12\" }" })
@@ -536,6 +569,112 @@ var reading = new SignalReader();
 Thread.Sleep(300);
 var real = reading.Read(area);
 Check($"this PC's signals are readable (CPU {real.Cpu:P0}, last input {real.SinceInput.TotalSeconds:F0} s ago)", real.Cpu is > 0 and <= 1);
+
+// The assistant, with a pretend Ollama
+await Assistant();
+async Task Assistant()
+{
+    string place = Directory.CreateTempSubdirectory("remy").FullName;
+    try
+    {
+        var memory = new Memory(Path.Combine(place, "Remy", "memory.json"));
+        using var server = new FakeOllama();
+        using var ollama = new Ollama(server.Address, TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(1.5));
+        var talk = new Conversation(ollama, memory);
+        // What the user would see: the words, and the problem if there was one.
+        async Task<(string Words, string? Problem)> Ask(string question, Conversation? with = null, CancellationToken cancel = default, Action? onWords = null)
+        {
+            string words = "";
+            try { await (with ?? talk).Ask(question, w => { words += w; onWords?.Invoke(); }, cancel); }
+            catch (AssistantException e) { return (words, e.Message); }
+            return (words, null);
+        }
+
+        server.Answer = async (_, send) => { await send(FakeOllama.Words("Hi ")); await send(FakeOllama.Words("there!")); await send(FakeOllama.End); };
+        int pieces = 0;
+        Check("a reply arrives piece by piece", await Ask("hello", onWords: () => pieces++) == ("Hi there!", null) && pieces == 2);
+        Check("the request names the model, a 4096 context, no thinking, and unloading when idle", server.Asked is var sent && sent.GetProperty("model").GetString() == "qwen3.5:2b"
+            && sent.GetProperty("options").GetProperty("num_ctx").GetInt32() == 4096 && !sent.GetProperty("think").GetBoolean() && sent.GetProperty("keep_alive").GetString() == "5m");
+        string[] Roles() => [.. server.Asked.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("role").GetString()!)];
+        await Ask("and again");
+        Check("the next question brings the earlier ones along", Roles() is ["system", "user", "assistant", "user"]);
+        for (int i = 0; i < 6; i++) await Ask(new string('x', 1900));
+        Check("only the latest part of a long conversation goes along", Roles() is { Length: 8 } roles && roles[1] == "user");
+        await ollama.Load(default);
+        Check("loading the model asks nothing", Roles().Length == 0);
+
+        // Each failure must say something of its own, and the next question must work again.
+        async Task Fails(string what, string says, string heard, Func<Stream, Func<string, Task>, Task> answer, int status = 200)
+        {
+            var good = server.Answer;
+            (server.Answer, server.Status) = (answer, status);
+            var (words, problem) = await Ask("hello");
+            Check($"{what}: {problem}", words == heard && problem?.Contains(says) == true);
+            (server.Answer, server.Status) = (good, 200);
+            Check("  and the next question works", await Ask("hello") == ("Hi there!", null));
+        }
+        await Fails("no reply in time", "too long", "", (_, _) => Task.Delay(2500));
+        await Fails("a reply that stalls", "too long", "Once", async (_, send) => { await send(FakeOllama.Words("Once")); await Task.Delay(2500); });
+        await Fails("a dropped connection", "lost the connection", "Once", async (_, send) => { await send(FakeOllama.Words("Once")); await Task.Delay(100); });
+        await Fails("a missing model", "ollama pull qwen3.5:2b", "", (_, send) => send("""{"error":"model 'qwen3.5:2b' not found"}"""), 404);
+        await Fails("too little memory", "more system memory", "", (_, send) => send("""{"error":"model requires more system memory (2.4 GiB) than is available (1.0 GiB)"}"""), 500);
+        await Fails("an error halfway", "runner stopped", "Once", async (_, send) => { await send(FakeOllama.Words("Once")); await send("""{"error":"runner stopped"}"""); });
+        await Fails("nonsense", "could not read", "", (_, send) => send("<html>"));
+        await Fails("an empty reply", "another way", "", (_, send) => send(FakeOllama.End));
+        await Fails("a slow but steady reply does not time out, until it is cut off", "lost the connection", "aaaa", async (_, send) =>
+        {
+            for (int i = 0; i < 4; i++) { await Task.Delay(700); await send(FakeOllama.Words("a")); }
+            await Task.Delay(100);
+        });
+
+        using (var stop = new CancellationTokenSource())
+        {
+            var good = server.Answer;
+            bool gone = false;
+            server.Answer = async (stream, send) =>
+            {
+                await send(FakeOllama.Words("Once"));
+                // Reads nothing until Remy hangs up.
+                try { gone = await stream.ReadAsync(new byte[1]) == 0; } catch (IOException) { gone = true; }
+            };
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            bool cancelled = false;
+            try { await Ask("hello", cancel: stop.Token, onWords: () => stop.CancelAfter(50)); } catch (OperationCanceledException) { cancelled = true; }
+            Check($"cancelling stops at once ({clock.ElapsedMilliseconds} ms)", cancelled && clock.ElapsedMilliseconds < 1000);
+            await Task.Delay(200);
+            Check("and hangs up, so Ollama stops working too", gone);
+            server.Answer = good;
+            await Ask("hello");
+            Check("half a reply stays part of the conversation", server.Asked.GetProperty("messages").EnumerateArray().Any(m => m.GetProperty("content").GetString() == "Once"));
+        }
+
+        using (var nobody = new Ollama("http://127.0.0.1:1"))
+            Check("without Ollama, Remy says so", await Ask("hello", new Conversation(nobody, memory)) is ("", { } none) && none.Contains("not running"));
+
+        // Memory
+        Check("only a request to remember is one", Memory.Request("Remember that I like\n tea.") == "I like tea." && Memory.Request("please remember: my cat is Momo") == "my cat is Momo"
+            && new[] { "Remember that film?", "do you remember me", "remember", "remember that", "remember when we met", "remembering is hard" }.All(t => Memory.Request(t) is null));
+        Check("memory starts empty", memory.Read().Length == 0);
+        Check("Remy repeats what it will remember", await Ask("Remember that I like tea") is (var kept, null) && kept.Contains("I like tea") && memory.Read() is ["I like tea"]);
+        await Ask("hello");
+        string Introduced() => server.Asked.GetProperty("messages")[0].GetProperty("content").GetString()!;
+        Check("the model gets the facts", Introduced().Contains("- I like tea"));
+        memory.Save(["I like coffee ", "", " Momo is my cat"]);
+        Check("facts can be edited, and survive a restart", new Memory(Path.Combine(place, "Remy", "memory.json")).Read() is ["I like coffee", "Momo is my cat"]);
+        string file = Path.Combine(place, "Remy", "memory.json");
+        using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.None))
+            Check("a file in use is reported, not overwritten", await Ask("remember that I am here") is ("", { } busy) && busy.Contains("could not read my memory"));
+        Check("and keeps its facts", memory.Read().Length == 2);
+        Check("a full memory says so", await Ask("remember that " + new string('x', 1990)) is ("", { } full) && full.Contains("full") && memory.Read().Length == 2);
+        memory.Save([]);
+        await Ask("hello");
+        Check("cleared facts are gone", memory.Read().Length == 0 && !Introduced().Contains("coffee"));
+        File.WriteAllText(file, "[\"half");
+        Check("a damaged memory is backed up, and said", await Ask("hello") is ("", { } hurt) && hurt.Contains("damaged") && Directory.GetFiles(Path.Combine(place, "Remy"), "*damaged*").Length == 1);
+        Check("and the next question works", await Ask("hello") == ("Hi there!", null));
+    }
+    finally { Directory.Delete(place, true); }
+}
 
 // Sprites
 string folder = Directory.CreateTempSubdirectory("remy").FullName;
@@ -812,6 +951,8 @@ if (args is ["--live-alone"])
         {
             var p = new PetWindow();
             int outings = 0;
+            // On a PC nobody touches, a nap takes most of the four minutes. It starts asleep, which does not count.
+            bool awake = false, napped = false;
             Pose? last = null;
             p.Log = line => Console.WriteLine($"     {DateTime.Now:HH:mm:ss} {line}");
             p.Show();
@@ -819,8 +960,10 @@ if (args is ["--live-alone"])
             {
                 if (p.Body.Pose is not null && last is null) outings++;
                 last = p.Body.Pose;
+                awake |= p.Showing == Pose.Idle;
+                napped |= awake && p.Showing == Pose.Sleep;
             }
-            Check($"live: by itself, Remy set off {outings} times in 4 minutes", outings >= 2);
+            Check($"live: by itself, Remy set off {outings} times in 4 minutes{(napped ? ", and took a nap" : "")}", outings >= 2 || napped);
             p.Close();
             app.Shutdown();
         };
@@ -1043,6 +1186,212 @@ if (args is ["--live-windows", ..])
     ui.Join();
 }
 
+// The chat on the real desktop. "--live-chat" uses a pretend Ollama; "--live-ollama" the real one, and waits for it to be stopped.
+if (args is ["--live-chat" or "--live-ollama", ..])
+{
+    bool isReal = args[0] == "--live-ollama";
+    var ui = new Thread(() =>
+    {
+        var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+        app.Startup += async (_, _) =>
+        {
+            string place = Directory.CreateTempSubdirectory("remy").FullName;
+            using var server = new FakeOllama();
+            using var ollama = isReal ? new Ollama() : new Ollama(server.Address);
+            var pet = new PetWindow();
+            var chat = new ChatWindow(pet, ollama, new Memory(Path.Combine(place, "memory.json")));
+            IEnumerable<System.Windows.DependencyObject> Parts(System.Windows.DependencyObject part) =>
+                System.Windows.LogicalTreeHelper.GetChildren(part).OfType<System.Windows.DependencyObject>().SelectMany(p => Parts(p).Prepend(p));
+            System.Windows.Controls.TextBox Text(string name) => Parts(chat).OfType<System.Windows.Controls.TextBox>().Single(t => System.Windows.Automation.AutomationProperties.GetName(t) == name);
+            void Press(string label) => Parts(chat).OfType<System.Windows.Controls.Button>().Single(b => (string)b.Content == label)
+                .RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            string Status() => Parts(chat).OfType<System.Windows.Controls.TextBlock>().Single(t => System.Windows.Automation.AutomationProperties.GetLiveSetting(t) != System.Windows.Automation.AutomationLiveSetting.Off).Text;
+            BubbleWindow Bubble() => app.Windows.OfType<BubbleWindow>().Single();
+            string? Said() => Bubble() is { IsVisible: true } b ? Parts(b).OfType<System.Windows.Controls.TextBlock>().Single().Text : null;
+            void Ask(string question) { Text("Ask Remy something").Text = question; Press("Send"); }
+            async Task<bool> Until(Func<bool> done, int seconds = 10)
+            {
+                for (long end = Environment.TickCount64 + seconds * 1000; Environment.TickCount64 < end; await Task.Delay(20)) if (done()) return true;
+                return done();
+            }
+            void Picture(string name)
+            {
+                if (args.Length < 2) return;
+                // Only these windows, not the user's screen.
+                var all = Rectangle.Union(chat.IsVisible ? Native.Bounds(new System.Windows.Interop.WindowInteropHelper(chat).Handle) : pet.Bounds, Rectangle.Union(pet.Bounds, Bubble().IsVisible ? Bubble().Bounds : pet.Bounds));
+                using var shot = new Bitmap(all.Width, all.Height);
+                using (var g = Graphics.FromImage(shot))
+                {
+                    g.Clear(Color.DarkSeaGreen);
+                    foreach (var w in new System.Windows.Window[] { chat, pet, Bubble() }.Where(w => w.IsVisible))
+                    {
+                        var image = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(w.ActualWidth * 1.5), (int)Math.Ceiling(w.ActualHeight * 1.5), 144, 144, System.Windows.Media.PixelFormats.Pbgra32);
+                        image.Render(w);
+                        var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                        png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+                        using var bytes = new MemoryStream();
+                        png.Save(bytes);
+                        using var picture = Image.FromStream(bytes);
+                        var at = Native.Bounds(new System.Windows.Interop.WindowInteropHelper(w).Handle);
+                        g.DrawImage(picture, at.X - all.X, at.Y - all.Y, at.Width, at.Height);
+                    }
+                }
+                shot.Save(Path.Combine(args[1], name + ".png"));
+            }
+            // What Remy's movement clock would feel: one call per screen refresh. Hops keep it really moving.
+            async Task<(double Rate, double Worst, int Hops)> Smoothness(Func<bool> until, int seconds)
+            {
+                bool running = true;
+                int ticks = 0, hops = 0;
+                double worst = 0;
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                var thread = new Thread(() =>
+                {
+                    double last = clock.Elapsed.TotalMilliseconds;
+                    while (Volatile.Read(ref running))
+                    {
+                        Native.DwmFlush();
+                        app.Dispatcher.Invoke(() => { double now = clock.Elapsed.TotalMilliseconds; worst = Math.Max(worst, now - last); last = now; ticks++; }, System.Windows.Threading.DispatcherPriority.Send);
+                    }
+                }) { IsBackground = true };
+                thread.Start();
+                await Until(() =>
+                {
+                    if (clock.ElapsedMilliseconds > (hops + 1) * 1500 && !pet.Body.IsMoving) { hops++; pet.Start([new(Pose.Jump, pet.Body.X, pet.Body.Y)], pet.Body.Ground); }
+                    return until();
+                }, seconds);
+                Volatile.Write(ref running, false);
+                return (ticks / clock.Elapsed.TotalSeconds, worst, hops);
+            }
+
+            pet.Show();
+            // The answer to opening the chat, which only loads the model.
+            server.Answer = (_, send) => send(FakeOllama.End);
+            // Another app has the keyboard, and a real key press opens the chat; Windows gives the focus to nothing less.
+            using var keys = new Hotkeys(() => { }, chat.Open);
+            keys.Set("", "Ctrl+Alt+Shift+F23");
+            using var other = System.Diagnostics.Process.Start(Environment.ProcessPath!, "--window");
+            await Until(() => { other.Refresh(); return other.MainWindowHandle != 0; });
+            async Task<bool> OpensByKey()
+            {
+                Native.Press(0x11, 0x12, 0x10, 0x86);
+                return await Until(() => Native.GetForegroundWindow() == new System.Windows.Interop.WindowInteropHelper(chat).Handle, 3);
+            }
+            bool byKey = await OpensByKey();
+            Native.SetForegroundWindow(other.MainWindowHandle);
+            await Until(() => Native.GetForegroundWindow() == other.MainWindowHandle, 3);
+            chat.Close();
+            bool again = await OpensByKey();
+            chat.Close();
+            // Windows picks which app; it must be one the user can see.
+            bool back = await Until(() => Native.GetForegroundWindow() is var next && Native.IsWindowVisible(next) && !app.Windows.OfType<System.Windows.Window>().Any(w => new System.Windows.Interop.WindowInteropHelper(w).Handle == next), 1);
+            Check("live: its shortcut opens the chat, and closing gives the keyboard to another app", byKey && again && back);
+            await OpensByKey();
+            other.Kill();
+            Check($"live: the chat opens beside Remy, with the cursor in it", chat.IsActive && Text("Ask Remy something").IsKeyboardFocused
+                && !Native.Bounds(new System.Windows.Interop.WindowInteropHelper(chat).Handle).IntersectsWith(pet.Pet));
+            Check($"live: it gets ready ({Status()})", await Until(() => Status() == "Ready", 60));
+            Picture("Ready");
+
+            if (isReal)
+            {
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                Ask("What do otters like to eat?");
+                await Until(() => pet.Showing == Pose.Speak && Status() == "Answering...", 60);
+                Console.WriteLine($"     first words after {clock.Elapsed.TotalSeconds:F1} s");
+                Check("live: a real answer arrives", await Until(() => Status() == "Ready", 60));
+                Console.WriteLine("     " + Text("Conversation").Text.ReplaceLineEndings(" / "));
+                Picture("Answer");
+                Ask("Tell me a long story about an otter who crosses the sea. Make it at least 400 words.");
+                await Until(() => Status() == "Answering...", 60);
+                var (rate, worst, hops) = await Smoothness(() => Status() != "Answering...", 12);
+                Check($"live: Remy moves smoothly during a real answer ({rate:F0} updates per second, longest gap {worst:F0} ms, {hops} hops)", rate >= 55 && worst < 100);
+                Press("Stop");
+                Check($"live: stopping works ({Status()})", await Until(() => Status() == "Stopped.", 3));
+                Ask("Tell me a long story about an otter who climbs a mountain. Make it at least 600 words.");
+                await Until(() => Status() == "Answering...", 60);
+                Console.WriteLine("STOP OLLAMA NOW");
+                Console.Out.Flush();
+                await Until(() => Status() != "Answering...", 60);
+                Check($"live: a stopped Ollama is explained ({Status()})", Status().Contains("Ollama") && await Until(() => pet.Showing == Pose.Confused, 3));
+                await Task.Delay(300);
+                Picture("Stopped");
+                Ask("Are you there?");
+                Check("live: and so is asking without it", await Until(() => Status().Contains("not running"), 15));
+                Console.WriteLine($"     ({Status()})");
+                Check("live: Remy carries on afterwards", await Until(() => Said() is null, 20) && pet.Showing != Pose.Confused);
+            }
+            else
+            {
+                var go = new TaskCompletionSource();
+                server.Answer = async (_, send) => { await go.Task; await send(FakeOllama.Words("Fish! ")); await Task.Delay(400); await send(FakeOllama.Words("And more fish.")); await send(FakeOllama.End); };
+                Ask("What do otters eat?");
+                Check($"live: asked while asleep, Remy wakes up and thinks", await Until(() => pet.Showing == Pose.Think, 12) && Said() == "Hmm...");
+                Picture("Thinking");
+                var frames = new HashSet<int>();
+                await Until(() => { frames.Add(pet.ShowingFrame); return false; }, 2);
+                Check("live: the thinking keeps moving", frames.Count >= 5 && pet.Showing == Pose.Think);
+                go.SetResult();
+                Check("live: it speaks the answer", await Until(() => pet.Showing == Pose.Speak && Said() == "Fish! And more fish.", 3));
+                Picture("Speaking");
+                Check("live: a short answer leaves the box small", !Text("Conversation").IsVisible);
+                Check("live: and falls quiet after a while", await Until(() => pet.Showing != Pose.Speak && Said() is null, 6));
+
+                server.Answer = async (_, send) => { for (int i = 0; i < 160; i++) { await send(FakeOllama.Words("splash ")); await Task.Delay(50); } await send(FakeOllama.End); };
+                Ask("Tell me a story");
+                await Until(() => Status() == "Answering...");
+                var mouth = new HashSet<int>();
+                var (rate, worst, hops) = await Smoothness(() => { if (pet.Showing == Pose.Speak) mouth.Add(pet.ShowingFrame); return Status() == "Ready"; }, 15);
+                Check($"live: Remy moves smoothly during a long answer ({rate:F0} updates per second, longest gap {worst:F0} ms, {hops} hops)", rate >= 55 && worst < 100);
+                Check("live: and its mouth keeps moving", mouth.Count >= 5);
+                var bounds = Native.Bounds(new System.Windows.Interop.WindowInteropHelper(chat).Handle);
+                Check("live: a long answer opens the conversation, on the screen", Text("Conversation").IsVisible && Said()?.Contains("in the chat") == true
+                    && System.Windows.Forms.Screen.FromRectangle(bounds).WorkingArea is var room && bounds.Top >= room.Top && bounds.Bottom <= room.Bottom);
+                Picture("Long");
+
+                Ask("Another one");
+                await Until(() => Status() == "Answering...");
+                chat.CancelReply();
+                Check("live: the cancel shortcut stops it", await Until(() => Status() == "Stopped." && Said() is null && pet.Showing != Pose.Speak, 2));
+                server.Answer = async (_, send) => { await send(FakeOllama.Words("Once")); await Task.Delay(100); };
+                Ask("And now?");
+                Check($"live: a failure confuses Remy, and is explained", await Until(() => pet.Showing == Pose.Confused, 3) && Said()?.Contains("lost the connection") == true && Status() == Said());
+                await Task.Delay(300);
+                Picture("Failed");
+                Ask("Remember that I like tea");
+                Check($"live: remembering works without Ollama ({Status()})", Said()?.Contains("I like tea") == true && Status() == "Ready");
+                Press("Memory");
+                Check("live: the memory can be seen", Text("What Remy remembers") is { IsVisible: true, Text: "I like tea" });
+                await Task.Delay(200);
+                Picture("Memory");
+                Press("Clear all");
+                Press("Save");
+                Press("Memory");
+                Check("live: and cleared", Text("What Remy remembers").Text == "");
+                Press("Back");
+                server.Answer = async (_, send) => { await Task.Delay(300); await send(FakeOllama.Words("Hidden hello")); await send(FakeOllama.End); };
+                Press("Less");
+                pet.ToggleVisible();
+                pet.ToggleVisible();
+                Ask("Are you hidden?");
+                Check("live: a hidden Remy answers in the window", await Until(() => Text("Conversation").IsVisible && Text("Conversation").Text.EndsWith("Hidden hello"), 3) && !Bubble().IsVisible);
+                pet.ToggleVisible();
+                chat.Close();
+                bool closed = !chat.IsVisible;
+                chat.Open();
+                Check("live: closed and opened again, the conversation is still there", closed && Text("Conversation").Text.Contains("Are you hidden?"));
+            }
+            Directory.Delete(place, true);
+            app.Shutdown();
+        };
+        app.Run();
+    });
+    ui.SetApartmentState(ApartmentState.STA);
+    ui.Start();
+    ui.Join();
+}
+
 Console.WriteLine(failed == 0 ? "All checks passed." : $"{failed} failed.");
 return failed;
 
@@ -1052,4 +1401,21 @@ static class Native
     [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
     [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
     [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")] public static extern int DwmFlush();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, [System.Runtime.InteropServices.Out] int[] sides);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    /// <summary>Presses these keys together, then releases them.</summary>
+    public static void Press(params byte[] keys)
+    {
+        foreach (var key in keys) keybd_event(key, 0, 0, 0);
+        foreach (var key in keys.Reverse()) keybd_event(key, 0, 2, 0);
+    }
+    public static Rectangle Bounds(IntPtr window)
+    {
+        var s = new int[4];
+        GetWindowRect(window, s);
+        return Rectangle.FromLTRB(s[0], s[1], s[2], s[3]);
+    }
 }

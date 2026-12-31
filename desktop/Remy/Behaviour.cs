@@ -171,6 +171,22 @@ public sealed class Behaviour(Animator animator, Random random)
         return null;
     }
 
+    /// <summary>Holds a pose during a conversation, until called with another one or null. Call again after an interruption.</summary>
+    public void Talk(Pose? pose)
+    {
+        if (pose is not { } wanted)
+        {
+            // Idle may still have the pose queued behind it.
+            if (_talking is not null && (animator.Pose == _talking || animator.Pose == Pose.Idle)) animator.Play(new Step(Pose.Idle));
+            _talking = null;
+        }
+        else if (animator.Pose == wanted) { }
+        else if (animator.Pose == Pose.Sleep) animator.Play(new Step(Pose.Wake, Speed: 2));
+        else if (animator.Play(new Step(wanted, 0)) || animator.Play(Straighten, new Step(wanted, 0))) _talking = wanted;
+    }
+
+    Pose? _talking;
+
     /// <summary>About 40 seconds of sitting: mostly still, with a blink, a look down or a swing of the legs now and then.</summary>
     public Step[] Sitting() =>
         [new(Pose.Sit, From: 5), .. Enumerable.Range(0, 14).Select(_ => new Step(Pose.Sit, From: random.Next(10) switch { 0 => 0, < 3 => 3, < 6 => 4, _ => 5 }))];

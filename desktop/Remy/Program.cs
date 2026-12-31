@@ -21,8 +21,10 @@ static class Program
         RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
         var pet = new PetWindow();
         var settings = Settings.Load(Settings.DefaultFile, out var notice);
-        using var hotkeys = new Hotkeys(pet.Wake, pet.ToggleVisible);
-        string? UseShortcuts(Settings s) => hotkeys.Set(s.WakeShortcut, s.HideShortcut);
+        using var ollama = new Ollama();
+        var chat = new ChatWindow(pet, ollama, new Memory(Memory.DefaultFile));
+        using var hotkeys = new Hotkeys(pet.Wake, pet.ToggleVisible, chat.Open, chat.CancelReply);
+        string? UseShortcuts(Settings s) => hotkeys.Set(s.WakeShortcut, s.HideShortcut, s.ChatShortcut, s.CancelShortcut);
 
         string? Save(Settings next, bool startWithWindows)
         {
@@ -59,6 +61,7 @@ static class Program
 
         using var icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
         using var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add("Chat...").Click += (_, _) => chat.Open();
         var toggle = menu.Items.Add("Hide Remy");
         toggle.Click += (_, _) => pet.ToggleVisible();
         menu.Opening += (_, _) => toggle.Text = pet.HiddenByUser ? "Show Remy" : "Hide Remy";
@@ -71,7 +74,9 @@ static class Program
             pet.Log = line => File.AppendAllText(log, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}\n");
 
         pet.Show();
-        notice = string.Join("\n", new[] { notice, UseShortcuts(settings) }.OfType<string>());
+        // Registered first; a shortcut used twice still works for the first of the two.
+        var taken = UseShortcuts(settings);
+        notice = string.Join("\n", new[] { notice, settings.Problem() ?? taken }.OfType<string>());
         if (notice != "") tray.ShowBalloonTip(10_000, "Remy", notice, Forms.ToolTipIcon.Warning);
         // Diagnostics: Remy.exe --measure <file>
         if (args is ["--measure", var file])

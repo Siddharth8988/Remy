@@ -1,6 +1,6 @@
 # Implementation plan
 
-Status: M0 measured, M1 to M5 done (2026-12-31). M6 is next. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasons behind these choices.
+Status: M0 measured, M1 to M6 done (2026-12-31). M7 is next. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasons behind these choices.
 
 ## Rules
 
@@ -35,7 +35,7 @@ M0 checks --> M1 overlay --> M2 animation --> M3 behaviour --> M4 windows
 | Correct tool chosen for 20 sample commands | At least 18 | **Miss:** 17, about 7.5 s each |
 | Free memory while the model is loaded | At least 0.5 GB | **Pass:** 3.7 GB |
 
-The model ran on the CPU only and was already loaded when the test began, so first-load time is not measured.
+The model ran on the CPU only and was already loaded when the test began, so first-load time was not measured then. In M6 it took 6.4 s.
 
 **Consequence:** the wrong choices were a PDF search sent to the web, a delete turned into a search, and a folder request turned into a screen look. M7 will therefore handle clear "open", "find" and "delete" requests with simple rules first, which also avoids the 7.5 s wait.
 
@@ -171,11 +171,31 @@ The user then confirmed it with Remy started from their own terminal, including 
 
 ## M6: Conversation
 
+**Status: done (2026-12-31).**
+
 Ollama connection, thinking animation, speech bubble, expanded chat, cancel, shortcuts for chat and cancel, status display and local memory with view, edit and clear.
 
 **Automated:** a fake server covers success, slow reply, dropped connection, missing model and cancel.
 **Manual:** stop Ollama during a reply.
 **Done when:** Remy keeps moving smoothly during a reply and explains every failure.
+
+**How it behaves:** `Ctrl+Alt+C`, or "Chat..." in the tray menu, opens a small box beside Remy. Remy thinks, then says the answer in its bubble, which now has a tail. "More" shows the whole conversation; an answer over 160 characters, or one given while Remy is hidden, opens it by itself. `Ctrl+Alt+X`, Escape, Stop or closing the box stops a reply. Both shortcuts can be changed in the settings.
+
+**Status and failures:** the box says whether Remy is getting ready, ready, thinking or answering. Ollama not running, a missing model, a lost connection and a wait that is too long each get their own message, and Remy looks confused. A wait is too long after 2 minutes without a first word, or 30 seconds in the middle of a reply. A question that got no answer goes back into the box.
+
+**Memory:** Remy keeps only what the user asks for with "remember that ...", which works without the model. The "Memory" button shows the facts, one per line, to edit or clear. They are saved in `%LOCALAPPDATA%\Remy\memory.json`, up to 2,000 characters. Conversations are not saved; they last until Remy closes.
+
+**Results:** the automated checks use a fake server for the list above and for errors, nonsense, empty replies and stalls. `--live-chat` checks the windows with that server. `--live-ollama` uses the real one: first words after 3.3 s, 59 updates per second with a longest gap of 40 ms while Remy hopped during a real reply, and a clear message when Ollama was closed halfway.
+
+The user then confirmed the Release app: an honest answer about the screen, a long story that opens the conversation and can be stopped, memory after a restart, the message when Ollama is closed, and the new shortcuts in the settings.
+
+**Not tested:** a missing model with the real Ollama.
+
+**Older live suites:** all pass except `--live-alone`, where Remy set off only once in four minutes. On a PC nobody touches, a simulation gives fewer than two outings in 4 of 10 runs, nearly always because of a nap. The check now accepts a nap; it has not been run again since.
+
+**Honest answers:** at its own temperature of 1, the model made up what was on the screen and promised reminders. Remy now uses 0.2 and gives the model exact sentences for what it cannot do yet. Eight sample questions were then answered correctly, but a model this small can still be wrong.
+
+**Not changed:** `OLLAMA_NO_CLOUD` is not set, as the user chose. Remy only asks for `qwen3.5:2b`, which runs on this PC.
 
 ## M7: Tools and permissions
 
@@ -204,8 +224,16 @@ Permission request, polling, turn and point, short bubble.
 
 Speech output with mouth movement, push-to-talk input, sound effects, separate volumes, and mute with its shortcut. Sound files need a source and licence.
 
-**Automated:** mute silences everything; the microphone closes on release, cancel and error.
-**Done when:** voice works offline and the microphone is visibly on only while held.
+**"Hey Remy" (added on request, 2026-12-31):** call Remy by voice, then say a command in your own words, without touching the keyboard.
+
+- It is a setting, off until you turn it on. While on, the microphone stays open and a sign on screen shows it. Sound is processed on this PC only and never saved.
+- After the call, Remy listens until you stop speaking, then treats the words like typed ones. It can do what chat and the M7 tools can do, with the same permission rules.
+- Remy repeats what it understood before anything that needs approval. Whether approval can be spoken is still to be decided.
+- The user's list of commands, with several ways to say each, becomes the test set. Clear commands go through simple rules first, the rest to the model. Unclear ones make Remy ask, not guess.
+- **To check first:** how to spot "Hey Remy" offline, with its CPU use, missed calls and false alarms.
+
+**Automated:** mute silences everything; the microphone closes on release, cancel and error, and when "Hey Remy" is turned off or Remy is muted; the listed commands lead to the right action.
+**Done when:** voice works offline and the microphone is on only while the key is held or "Hey Remy" is turned on, and always visibly.
 
 ## M11: Release
 

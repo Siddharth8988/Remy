@@ -18,12 +18,10 @@ public sealed class SettingsWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         var start = new CheckBox { Content = "_Start with Windows", IsChecked = startsWithWindows };
-        // Typed, not pressed: a shortcut another app owns never reaches this window.
-        var wake = new TextBox { Text = settings.WakeShortcut, Padding = new Thickness(3) };
-        var hide = new TextBox { Text = settings.HideShortcut, Padding = new Thickness(3) };
-        // Screen readers do not get these from the labels.
-        AutomationProperties.SetName(wake, "Wake Remy");
-        AutomationProperties.SetName(hide, "Hide or show Remy");
+        var wake = Keys("Wake Remy", settings.WakeShortcut);
+        var hide = Keys("Hide or show Remy", settings.HideShortcut);
+        var chat = Keys("Chat with Remy", settings.ChatShortcut);
+        var stop = Keys("Stop a reply", settings.CancelShortcut);
         var problem = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Firebrick, Margin = new Thickness(0, 10, 0, 0) };
         var ok = new Button { Content = "Save", IsDefault = true, MinWidth = 80, Padding = new Thickness(8, 3, 8, 3) };
         // Escape also closes the window.
@@ -31,7 +29,10 @@ public sealed class SettingsWindow : Window
         cancel.Click += (_, _) => Close();
         ok.Click += (_, _) =>
         {
-            problem.Text = save(settings with { WakeShortcut = wake.Text.Trim(), HideShortcut = hide.Text.Trim() }, start.IsChecked == true);
+            problem.Text = save(settings with
+            {
+                WakeShortcut = wake.Text.Trim(), HideShortcut = hide.Text.Trim(), ChatShortcut = chat.Text.Trim(), CancelShortcut = stop.Text.Trim(),
+            }, start.IsChecked == true);
             if (string.IsNullOrEmpty(problem.Text)) Close();
         };
 
@@ -46,6 +47,10 @@ public sealed class SettingsWindow : Window
                 wake,
                 new Label { Content = "_Hide or show Remy", Target = hide, Padding = new Thickness(0, 10, 0, 3) },
                 hide,
+                new Label { Content = "_Chat with Remy", Target = chat, Padding = new Thickness(0, 10, 0, 3) },
+                chat,
+                new Label { Content = "Stop a _reply", Target = stop, Padding = new Thickness(0, 10, 0, 3) },
+                stop,
                 Small("Type the shortcut, like Ctrl+Alt+R. Leave it empty for none."),
                 problem,
                 new StackPanel
@@ -55,6 +60,15 @@ public sealed class SettingsWindow : Window
                 },
             },
         };
+    }
+
+    /// <summary>Typed, not pressed: a shortcut another app owns never reaches this window.</summary>
+    static TextBox Keys(string name, string shortcut)
+    {
+        var box = new TextBox { Text = shortcut, Padding = new Thickness(3) };
+        // Screen readers do not get this from the label.
+        AutomationProperties.SetName(box, name);
+        return box;
     }
 
     static TextBlock Small(string text) => new()
