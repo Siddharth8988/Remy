@@ -191,11 +191,17 @@ The user then confirmed the Release app: an honest answer about the screen, a lo
 
 **Not tested:** a missing model with the real Ollama.
 
-**Older live suites:** all pass except `--live-alone`, where Remy set off only once in four minutes. On a PC nobody touches, a simulation gives fewer than two outings in 4 of 10 runs, nearly always because of a nap. The check now accepts a nap; it has not been run again since.
+**Older live suites:** all pass except `--live-alone`, where Remy set off only once in four minutes. On a PC nobody touches, a simulation gives fewer than two outings in 4 of 10 runs, nearly always because of a nap. The check now accepts a nap. All live suites with the pretend Ollama passed on 2026-12-31.
 
 **Honest answers:** at its own temperature of 1, the model made up what was on the screen and promised reminders. Remy now uses 0.2 and gives the model exact sentences for what it cannot do yet. Eight sample questions were then answered correctly, but a model this small can still be wrong.
 
 **Not changed:** `OLLAMA_NO_CLOUD` is not set, as the user chose. Remy only asks for `qwen3.5:2b`, which runs on this PC.
+
+**Animation fixes on request (2026-12-31):**
+
+- **Around a window's side:** Remy leans its cheek on the edge and holds it with both paws. Before, the two arms in the art showed next to the two paws on the edge, four in all. Looking over the top had the same fault.
+- **Taskbar icons:** on all fours, Remy reaches down and pats the icon for about five seconds. Before, it stood above the icon and reached into the air beside it for two. In a simulation of an hour it pats about 28 icons with a maximised window, and 4 with two open windows, because it then prefers the windows.
+- **Tickling:** the first click always makes it giggle when it stands or sits around. Before, for a few seconds after a walk it only said "Hehe!".
 
 ## M7: Tools and permissions
 

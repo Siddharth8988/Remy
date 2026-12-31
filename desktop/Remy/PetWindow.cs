@@ -76,7 +76,7 @@ public sealed class PetWindow : OverlayWindow
     const double FeetGap = 4.0 / Sprites.CellHeight, LyingGap = 90.0 / Sprites.CellHeight;
     // Where the cursor holds Remy when it is picked up.
     const double GripY = 10.0 / Sprites.CellHeight;
-    // How far the legs hang over the edge in the sitting art.
+    // How far the legs hang over the edge in the sitting art. The arm that pats an icon gets the same room.
     const double LegDrop = 38.0 / Sprites.CellHeight;
     IReadOnlyList<Rectangle> _icons = [];
     long _iconsAt = -IconsAge;
@@ -159,7 +159,7 @@ public sealed class PetWindow : OverlayWindow
         _image.Source = gazing ? _face!.Value.Blank[_animator.Frame] : _sprites[_animator.Pose][_animator.Frame];
         _eyes.Source = gazing ? _face!.Value.Features[_animator.Frame] : null;
         // This art faces right, or leans in from the right-hand side.
-        _squash.ScaleX = _animator.Pose is Pose.RunRight or Pose.AllFours or Pose.Jump or Pose.Land or Pose.Touch or Pose.Peek && _body.FacesLeft || LooksRight ? -1 : 1;
+        _squash.ScaleX = _animator.Pose is Pose.RunRight or Pose.AllFours or Pose.Jump or Pose.Land or Pose.Touch or Pose.Tap or Pose.Peek or Pose.Over && _body.FacesLeft || LooksRight ? -1 : 1;
         _frameTimer.Interval = TimeSpan.FromMilliseconds(_animator.FrameMs);
         // Sitting down and getting up change the height.
         if (IsVisible && !_body.IsMoving && !IsHeld) Place();
@@ -535,11 +535,12 @@ public sealed class PetWindow : OverlayWindow
     void Place()
     {
         var pet = Pet;
+        double below = _animator.Pose is Pose.Sit or Pose.Tap ? LegDrop : 0;
         // One pixel up, because the bottom edge already belongs to the taskbar or the next screen.
         var area = Forms.Screen.FromPoint(new Point((int)_body.X, (int)_body.Y - 1)).WorkingArea;
-        var spot = new Point((int)Math.Round(_body.X - pet.Width / 2.0), (int)Math.Round(_body.Y - pet.Height * (1 - FeetGap - (_animator.Pose == Pose.Sit ? LegDrop : 0))));
-        // Only the empty strip under the feet may stick out below, and legs over the taskbar. Sideways, half of Remy may, to hide in a corner.
-        spot.Y = Motion.KeepInside(new Rectangle(spot, pet.Size), area with { Height = area.Height + (int)Math.Ceiling(pet.Height * (FeetGap + (_animator.Pose == Pose.Sit ? LegDrop : 0))) }).Y;
+        var spot = new Point((int)Math.Round(_body.X - pet.Width / 2.0), (int)Math.Round(_body.Y - pet.Height * (1 - FeetGap - below)));
+        // Only the empty strip under the feet may stick out below, and legs or an arm over the taskbar. Sideways, half of Remy may, to hide in a corner.
+        spot.Y = Motion.KeepInside(new Rectangle(spot, pet.Size), area with { Height = area.Height + (int)Math.Ceiling(pet.Height * (FeetGap + below)) }).Y;
         if (spot != pet.Location) MovePet(spot);
     }
 
@@ -618,7 +619,12 @@ public sealed class PetWindow : OverlayWindow
         if (_body.Pose == _travel) return;
         var last = _travel;
         _travel = _body.Pose;
-        if (_travel is { } pose) _animator.Play(new Step(pose, 0));
+        if (_travel is { } pose)
+        {
+            _animator.Play(new Step(pose, 0));
+            // The icon it pats is on the taskbar, which can be in front.
+            if (pose == Pose.Tap) PutOnTop();
+        }
         else if (_animator.Pose != last) { }
         else if (_entering)
         {
@@ -658,7 +664,7 @@ public sealed class PetWindow : OverlayWindow
     }
 
     /// <summary>Looking around the left side of a window; the art leans to the left.</summary>
-    bool LooksRight => _animator.Pose == Pose.Curious && _body.Cover is { } window && window.X + window.Width / 2 > _body.X;
+    bool LooksRight => _animator.Pose == Pose.Lean && _body.Cover is { } window && window.X + window.Width / 2 > _body.X;
 
     /// <summary>Hides the part of Remy that is behind a window, and lets it hold the edge.</summary>
     void SyncCover()
@@ -681,7 +687,7 @@ public sealed class PetWindow : OverlayWindow
         {
             double x, y, turn;
             bool holds;
-            if (_body.Pose == Pose.Peek)
+            if (_body.Pose == Pose.Over)
             {
                 // On both sides of the head, which leans to one side.
                 x = middle + (i == 0 ? -76 : 36) * unit * _squash.ScaleX;
@@ -692,8 +698,9 @@ public sealed class PetWindow : OverlayWindow
             {
                 bool right = LooksRight;
                 double edge = right ? cover.Left : cover.Right;
-                (x, y, turn) = (edge + (right ? Grip : -Grip) * unit, (i == 0 ? 116 : 146) * unit, right ? 90 : -90);
-                holds = Math.Abs(edge - middle) < 70 * unit;
+                (x, y, turn) = (edge + (right ? Grip : -Grip) * unit, (i == 0 ? 114 : 143) * unit, right ? 90 : -90);
+                // The arms in the art reach this far.
+                holds = Math.Abs(edge - middle) <= 97 * unit;
             }
             var paw = _paws[i];
             paw.Visibility = holds ? Visibility.Visible : Visibility.Hidden;

@@ -146,8 +146,9 @@ public sealed class Behaviour(Animator animator, Random random)
         }
         // Every further click keeps the laugh going.
         if (animator.Pose == Pose.Giggle) animator.Play(new Step(Pose.Giggle, From: 1));
-        // Never cuts off something Remy is already doing, except being startled by the cursor that tickles it.
-        else if (animator.IsResting || animator.Pose == Pose.Touch) animator.Play(new Step(Pose.Giggle));
+        // It laughs whenever it stands or sits around, also just after a walk. Never in the middle of a trip or a conversation.
+        else if (_talking is null && animator.Pose is Pose.Idle or Pose.Touch or Pose.Sit or Pose.Wave or Pose.Curious or Pose.Focus or Pose.Speak)
+            animator.Play(new Step(Pose.Giggle));
         return count == 1 ? Next(AwakePats) : null;
     }
 

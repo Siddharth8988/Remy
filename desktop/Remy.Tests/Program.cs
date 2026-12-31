@@ -126,7 +126,7 @@ carried.See(On(Win(1, 1500, 600, 800, 500)));
 Rest(carried);
 Check("a window dragged half off screen leaves Remy on the part that shows", At(carried) == (1920, 600, 1));
 var peeker = Standing(700, 300, one);
-peeker.Go([new(Pose.Curious, 700, 704, 5, true)], 1);
+peeker.Go([new(Pose.Lean, 700, 704, 5, true)], 1);
 peeker.Step(0.05);
 peeker.Step(0.05);
 bool wasBehind = peeker.Behind && peeker.Y > 600;
@@ -182,7 +182,7 @@ for (int seed = 0; seed < 40; seed++)
         {
             trips++;
             climbs += trip.Legs.Any(l => l.Pose == Pose.Climb) ? 1 : 0;
-            looks += trip.Legs.Any(l => l.Pose == Pose.Curious) ? 1 : 0;
+            looks += trip.Legs.Any(l => l.Pose == Pose.Lean) ? 1 : 0;
             hides += trip.Legs.Any(l => l.X == 0 || l.X == 3360) ? 1 : 0;
             if (trip.Legs.Any(l => l.Pose == Pose.Peek && !l.Behind && l.X == 1920)) bad++;
             peeks += trip.Legs.Any(l => l.Behind) ? 1 : 0;
@@ -213,9 +213,9 @@ bool Does(Leg[] legs, Pose pose) => legs.Any(l => l.Pose == pose);
 
 var stairs = On(Win(1, 300, 900, 500, 200), Win(2, 700, 600, 600, 500), Win(3, 1400, 300, 400, 800));
 Rectangle[] icons = [new(900, 1128, 44, 72), new(2500, 860, 44, 48)];
-var touches = Plans(1000, 1128, stairs, icons).Where(t => Does(t.Legs, Pose.Touch)).ToList();
+var touches = Plans(1200, 1128, stairs, icons).Where(t => Does(t.Legs, Pose.Tap)).ToList();
 // Beside the icon on this screen, never the one on the other.
-Check($"Remy often goes to touch a taskbar icon on its own screen ({touches.Count} of 300)", touches.Count > 40 && touches.All(t => t.Legs[^1] is { Y: 1128, X: > 922 and < 1000 }));
+Check($"Remy often goes to touch a taskbar icon on its own screen ({touches.Count} of 300)", touches.Count > 40 && touches.All(t => t.Legs[^1] is { Y: 1128, X: > 1005 and < 1015 }));
 var fromWindow = Plans(500, 700, stairs);
 Check($"on a window, Remy more often jumps to another window ({fromWindow.Count(t => t.Target is not (0 or 1))} of 300) than down ({fromWindow.Count(t => t.Target == 0)})",
     fromWindow.Count(t => t.Target is not (0 or 1)) > 2 * fromWindow.Count(t => t.Target == 0));
@@ -223,14 +223,14 @@ Check("onward goes only from window to window", Plans(500, 700, stairs, onward: 
 Check("onward gives up when there is no other window", Plans(700, 500, one, onward: true).Count == 0);
 
 var work = On(Win(1, 500, 700, 700, 420));
-var looking = Plans(200, 1128, work, watch: 1).Where(t => Does(t.Legs, Pose.Curious)).ToList();
+var looking = Plans(200, 1128, work, watch: 1).Where(t => Does(t.Legs, Pose.Lean)).ToList();
 Check("Remy looks at the working window from both sides, behind its edge", looking.Select(t => t.Legs.First(l => l.Behind).X < 850).Distinct().Count() == 2
-    && looking.All(t => t.Target == 1 && t.Legs.First(l => l.Behind).X is > 440 and < 500 or > 1200 and < 1260));
-Check("it also gets on top and looks over", Plans(200, 1128, On(Win(1, 500, 850, 700, 270)), watch: 1).Any(t => Does(t.Legs, Pose.Jump) && t.Legs[^2] is { Pose: Pose.Peek, Behind: true }));
-Check("on top of it already, Remy looks over from there", Plans(700, 500, On(Win(1, 500, 600, 700, 500)), watch: 1) is { Count: 300 } over && over.All(t => t.Legs is [{ Pose: Pose.Peek, X: 700 }, _]));
+    && looking.All(t => t.Target == 1 && t.Legs.First(l => l.Behind).X is > 425 and < 440 or > 1260 and < 1275));
+Check("it also gets on top and looks over", Plans(200, 1128, On(Win(1, 500, 850, 700, 270)), watch: 1).Any(t => Does(t.Legs, Pose.Jump) && t.Legs[^2] is { Pose: Pose.Over, Behind: true }));
+Check("on top of it already, Remy looks over from there", Plans(700, 500, On(Win(1, 500, 600, 700, 500)), watch: 1) is { Count: 300 } over && over.All(t => t.Legs is [{ Pose: Pose.Over, X: 700 }, _]));
 Check("a maximised window is watched from the side of the screen", Plans(700, 1128, On(Win(1, 0, 0, 1920, 1128)), watch: 1) is { Count: 300 } corner && corner.All(t => Does(t.Legs, Pose.Peek) && t.Legs[^2].X is 0 or 1920));
 Check("a window out of reach makes nobody curious", Plans(200, 1128, On(Win(1, 500, 300, 700, 300)), watch: 1).Count == 0 && Plans(200, 1128, work, watch: 9).Count == 0);
-Check("an edge covered by another window is not held", Plans(200, 1128, On(Win(2, 1100, 650, 400, 478), Win(1, 500, 700, 700, 420)), watch: 1).All(t => t.Legs.First(l => l.Behind).X < 600 || !Does(t.Legs, Pose.Curious)));
+Check("an edge covered by another window is not held", Plans(200, 1128, On(Win(2, 1100, 650, 400, 478), Win(1, 500, 700, 700, 420)), watch: 1).All(t => t.Legs.First(l => l.Behind).X < 600 || !Does(t.Legs, Pose.Lean)));
 var looker = Standing(200, 1128, work);
 looker.Go(looking[0].Legs, 1);
 while (!looker.Behind) looker.Step(1 / 60.0);
@@ -239,7 +239,7 @@ looker.See(On());
 Rest(looker);
 Check("and just stands there when that window closes", looker is { Cover: null, Y: 1128, Ground: 0 });
 var topper = Standing(850, 1128, On(Win(1, 500, 850, 700, 270)));
-topper.Go([new(Pose.Jump, 850, 850), new(Pose.Peek, 850, 954, 5, true), new(Pose.Peek, 850, 850, 0, true)], 1);
+topper.Go([new(Pose.Jump, 850, 850), new(Pose.Over, 850, 954, 5, true), new(Pose.Over, 850, 850, 0, true)], 1);
 while (!topper.Behind) topper.Step(1 / 60.0);
 for (int i = 0; i < 90; i++) topper.Step(1 / 60.0);
 topper.Stop();
@@ -407,6 +407,15 @@ napper.Advance();
 Check("another click keeps it laughing, without talking over itself", napping.Click(TimeSpan.FromSeconds(30.3), 2) is null && napper is { Pose: Pose.Giggle, Frame: 1 });
 Finish(napper);
 Check("and then it calms down", napper.IsResting);
+Check("the first click tickles it whenever it stands or sits around", new[] { Pose.Idle, Pose.Sit, Pose.Wave, Pose.Curious, Pose.Focus, Pose.Speak }.All(p =>
+{
+    var animator = new Animator(new Step(p, 3));
+    return new Behaviour(animator, new Random(1)).Click(TimeSpan.Zero, 1) is not null && animator.Pose == Pose.Giggle;
+}));
+var talker = new Animator();
+var talkerMind = new Behaviour(talker, new Random(1));
+talkerMind.Talk(Pose.Speak);
+Check("a click does not interrupt an answer", talkerMind.Click(TimeSpan.Zero, 1) is not null && talker.Pose == Pose.Speak);
 var thinker = new Animator();
 thinker.Play(new Step(Pose.Think, 0));
 Check("a pat does not interrupt thinking", new Behaviour(thinker, new Random(1)).Click(TimeSpan.Zero, 1) is not null && thinker.Pose == Pose.Think);
@@ -1033,11 +1042,11 @@ if (args is ["--live-moods", ..])
                     Check($"live: {name}", there && back && !p.Body.Behind);
                     await Task.Delay(200);
                 }
-                await Look("looks over the top", l => l[^1].Pose == Pose.Peek);
+                await Look("looks over the top", l => l[^1].Pose == Pose.Over);
                 p.Settle(screen.Left + 300, screen.Bottom);
                 await Until(() => !p.Body.IsMoving, 3000);
-                await Look("looks around the left side", l => l.FirstOrDefault(x => x.Pose == Pose.Curious) is { } c && c.X < screen.Left + 700);
-                await Look("looks around the right side", l => l.FirstOrDefault(x => x.Pose == Pose.Curious) is { } c && c.X > screen.Left + 1200);
+                await Look("looks around the left side", l => l.FirstOrDefault(x => x.Pose == Pose.Lean) is { } c && c.X < screen.Left + 700);
+                await Look("looks around the right side", l => l.FirstOrDefault(x => x.Pose == Pose.Lean) is { } c && c.X > screen.Left + 1200);
 
                 double floor = p.Pet.Bottom;
                 p.Act(new Step(Pose.Idle), new Step(Pose.Sit, From: 5), new Step(Pose.Sit));
@@ -1154,14 +1163,14 @@ if (args is ["--live-windows", ..])
                 p.Settle(screen.Left + screen.Width / 2, screen.Bottom);
                 await Still();
                 var bare = new Desk([], [screen], p.Pet.Size);
-                var toIcon = Enumerable.Range(0, 200).Select(i => Roam.Plan(p.Body, bare, p.Pet.Size, new Random(i), found)).FirstOrDefault(t => t?.Legs[^1].Pose == Pose.Touch);
+                var toIcon = Enumerable.Range(0, 200).Select(i => Roam.Plan(p.Body, bare, p.Pet.Size, new Random(i), found)).FirstOrDefault(t => t?.Legs[^1].Pose == Pose.Tap);
                 Check($"live: {found.Count} taskbar icons found, with a way to one", toIcon is not null);
                 if (toIcon is { } visit)
                 {
                     for (int i = 0; i < 160 && p.Showing != Pose.Idle; i++) await Task.Delay(50);
                     p.Start(visit.Legs, visit.Target);
-                    for (int i = 0; i < 300 && p.Showing != Pose.Touch; i++) await Task.Delay(50);
-                    Check("live: Remy touches it", p.Showing == Pose.Touch);
+                    for (int i = 0; i < 300 && p.Showing != Pose.Tap; i++) await Task.Delay(50);
+                    Check("live: Remy touches it", p.Showing == Pose.Tap);
                     await Task.Delay(700);
                     if (args.Length > 1)
                     {

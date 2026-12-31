@@ -81,6 +81,7 @@ borders, shadows, scenery or motion lines.
 | `hang.png` (**done**: `hang 4 --wide --height 198 --paws --order 1,2,3,2`; `hang-old.png` is the first try, not used) | 4 | holding an edge above with both paws, swaying |
 | `touch.png` (**done**: `touch 6 --height 195 --ground --order 1,2,3,4,5,1`) | 6 | facing right: leans, reaches out one paw, taps something, pulls back surprised, smiles |
 | `peek.png` (**done**: `peek 6 --height 196 --feet`) | 6 | leans in from the right and peeks, giggles |
+| no row; `python art/draw_arms.py` makes `lean`, `over` and `tap` in `Sprites/` | 4 each | from `peek`: cheek on a window's left edge with both arms reaching for it, and without arms for looking over the top; from `all-fours`: one arm reaching down to pat a taskbar icon |
 | `hold.png` (**done**: `hold 4 --wide --height 200 --paws`) | 4 | holding on to one small point above its head with both paws together, body swinging, surprised but happy |
 | `scruff.png` (**done**: `scruff 4 --wide --height 200 --paws`) | 4 | lifted by the loose skin at the back of its neck like a kitten, front view, paws and legs dangling limp, puzzled face |
 | `land.png` (**done**: `land 4 --wide --height 200 --ground`) | 4 | side view facing right: lands on all four paws, squashes down, springs back, looks proud |
@@ -90,5 +91,5 @@ borders, shadows, scenery or motion lines.
 
 The empty right side keeps Gemini's sparkle off the otter. Cut a row into 192x208 cells (256x208 with `--wide`) with
 `python art/cut_row.py idle 6 --order 1,2,3,4,5,1 --height 201 --ground`; the app loads the result from
-`desktop/Remy/Sprites/` (after `idle`, also run `python art/cut_face.py`) and a preview GIF goes to `art/frames/`. The 16 look directions from the pet
+`desktop/Remy/Sprites/` (after `idle`, also run `python art/cut_face.py`; after `peek`, `all-fours` or `hang`, `python art/draw_arms.py`) and a preview GIF goes to `art/frames/`. The 16 look directions from the pet
 skill are dropped for now: they are the hardest poses to keep consistent.
