@@ -383,6 +383,28 @@ Check("a pat does not interrupt thinking", new Behaviour(thinker, new Random(1))
 Check("the shortcut wakes a sleeping Remy at once", Called(new Step(Pose.Sleep, 0)) is (null, Pose.Wake));
 Check("the shortcut leaves a waking Remy alone", Called(new Step(Pose.Wake)) is (null, Pose.Wake));
 Check("an awake Remy answers without stopping", Called(new Step(Pose.Think, 0)) is (not null, Pose.Think));
+var answers = Enumerable.Range(1, 40).Select(seed =>
+{
+    var animator = new Animator();
+    return (Line: new Behaviour(animator, new Random(seed)).Wake(), animator.Pose);
+}).ToList();
+Check("a resting Remy answers with a hop, a look or a wave", answers.All(a => a.Line is not null)
+    && answers.Select(a => a.Pose).ToHashSet().SetEquals([Pose.Jump, Pose.Curious, Pose.Wave]));
+Check("Remy can wave goodbye from any pose but sleeping and waking", Enum.GetValues<Pose>().All(p => Shown(p, b => b.Goodbye(true)).Contains(Pose.Wave) == p is not (Pose.Sleep or Pose.Wake)));
+Check("in the air it only says goodbye", Shown(Pose.Jump, b => b.Goodbye(false)).SetEquals([Pose.Jump]));
+Check("dropping in ends on its feet, with a wave", Shown(Pose.Jump, b => b.Enter()).SetEquals([Pose.Land, Pose.Idle, Pose.Wave]));
+var sleeper = new Animator(new Step(Pose.Sleep, 0));
+sleeper.Reset();
+Check("a hidden Remy can be reset even from sleep", sleeper.IsResting);
+// The poses shown in the 20 frames after this.
+HashSet<Pose> Shown(Pose from, Func<Behaviour, string> act)
+{
+    var animator = new Animator(new Step(from, 0));
+    act(new Behaviour(animator, new Random(1)));
+    var seen = new HashSet<Pose>();
+    for (int i = 0; i < 20; i++, animator.Advance()) seen.Add(animator.Pose);
+    return seen;
+}
 (string?, Pose) Called(Step doing)
 {
     var animator = new Animator(doing);
@@ -506,13 +528,43 @@ if (args is ["--live"])
             bool Bubble() => app.Windows.OfType<BubbleWindow>().Any(b => b.IsVisible);
             await Task.Delay(3500);
             Check("live: the sleep bubble shows", Bubble());
-            pet.ToggleVisible();
+            pet.Hide();
             Check("live: hiding also hides the bubble", !pet.IsVisible && !Bubble());
             await Task.Delay(5000);
             Check("live: the bubble stays hidden", !Bubble());
-            pet.ToggleVisible();
+            pet.Show();
             // Without a real pause, the sleep bubble would be over by now.
             Check("live: showing carries on where it stopped", pet.IsVisible && Bubble());
+            pet.ToggleVisible();
+            pet.ToggleVisible();
+            Check("live: asked twice, Remy hides at once", !pet.IsVisible && pet.HiddenByUser);
+            int floor = pet.Pet.Top;
+            // Records where Remy is and what it does, for a while.
+            async Task<List<(Pose Pose, int Top, bool Visible)>> Watch(int ms)
+            {
+                var seen = new List<(Pose, int, bool)>();
+                for (long end = Environment.TickCount64 + ms; Environment.TickCount64 < end; await Task.Delay(15)) seen.Add((pet.Showing, pet.Pet.Top, pet.IsVisible));
+                return seen;
+            }
+            pet.Wake();
+            int top = pet.Pet.Top;
+            var entrance = await Watch(3500);
+            Check($"live: called back, Remy drops in from the top ({top} to {entrance[^1].Top}), lands and waves", top < floor - 200 && entrance.Any(e => e.Top > top + 100)
+                && new[] { Pose.Jump, Pose.Land, Pose.Wave }.All(p => entrance.Any(e => e.Pose == p)) && !entrance.Any(e => e.Pose == Pose.Ouch));
+            pet.ToggleVisible();
+            var goodbye = await Watch(1800);
+            Check("live: hiding waves goodbye first", goodbye.Any(g => g is { Visible: true, Pose: Pose.Wave }) && !goodbye[^1].Visible);
+            pet.ToggleVisible();
+            await Task.Delay(3500);
+            pet.ToggleVisible();
+            await Task.Delay(300);
+            pet.Wake();
+            Check("live: called during the goodbye, Remy stays", !pet.HiddenByUser && (await Watch(1800)).All(s => s.Visible));
+            await Task.Delay(1500);
+            var before = pet.Pet;
+            pet.Start([new(Pose.Jump, pet.Body.X, pet.Body.Y)], pet.Body.Ground);
+            var hop = await Watch(1500);
+            Check($"live: a hop goes up {before.Top - hop.Min(h => h.Top)} px and comes back", hop.Min(h => h.Top) < before.Top - 10 && pet.Pet.X == before.X && Math.Abs(pet.Body.Y - (before.Bottom)) < 60);
             pet.Close();
             Check("live: closing leaves no window behind", app.Windows.Count == 0);
             app.Shutdown();

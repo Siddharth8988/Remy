@@ -95,6 +95,13 @@ public sealed class Animator
         return true;
     }
 
+    /// <summary>Back to idle from any pose, even sleep. Only for while Remy is hidden, where nobody sees the cut.</summary>
+    public void Reset()
+    {
+        _next.Clear();
+        Start(Rest);
+    }
+
     /// <summary>Moves on one frame. Call when the current frame has shown for FrameMs.</summary>
     public void Advance()
     {

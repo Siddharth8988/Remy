@@ -36,6 +36,9 @@ public sealed class Behaviour(Animator animator, Random random)
     static readonly string[] Woken = ["Mmh... I'm up, I'm up!", "Oh! Hi! I was just resting my eyes.", "Five more min... okay!"];
 
     static readonly string[] Called = ["You called?", "I'm up! I'm up!", "Right here!"];
+    static readonly string[] Entrances = ["Ta-da!", "I'm back!", "Did you miss me?"];
+    // Every pose may turn idle, but few may turn into a wave.
+    static readonly Step Straighten = new(Pose.Idle, From: 5, Speed: 9);
     static readonly string[] Sore = ["Ow! That HURTS! Hmph!", "Ouch! ...I meant to do that.", "Hmph! The floor moved!", "Owie! I'm NOT crying."];
     static readonly TimeSpan StartleCooldown = TimeSpan.FromSeconds(90), ChaseCooldown = TimeSpan.FromSeconds(30);
     TimeSpan? _startled, _chased;
@@ -140,10 +143,31 @@ public sealed class Behaviour(Animator animator, Random random)
     public string? Wake()
     {
         if (animator.Pose == Pose.Wake) return null;
-        if (animator.Pose != Pose.Sleep) return Next(Called);
+        if (animator.Pose != Pose.Sleep)
+        {
+            // Never cuts off something Remy is already doing. The window code turns the jump into a real hop.
+            if (animator.IsResting) animator.Play(random.Next(3) switch { 0 => new Step(Pose.Jump), 1 => new Step(Pose.Curious), _ => new Step(Pose.Wave, 2) });
+            return Next(Called);
+        }
         _nudges.Clear();
         animator.Play(new Step(Pose.Wake, Speed: 2), new Step(Pose.Speak, 3, Next(Woken)));
         return null;
+    }
+
+    /// <summary>Waves before Remy hides. Returns what to say.</summary>
+    /// <param name="standing">False in the air, on a climb or in the user's hand, where it cannot wave.</param>
+    public string Goodbye(bool standing)
+    {
+        if (animator.Pose == Pose.Sleep) return "zz... bye...";
+        if (standing) animator.Play(Straighten, new Step(Pose.Wave, 3));
+        return "Bye bye!";
+    }
+
+    /// <summary>Lands on its feet after dropping in, and waves. Returns what to say.</summary>
+    public string Enter()
+    {
+        animator.Play(new Step(Pose.Land), Straighten, new Step(Pose.Wave, 2));
+        return Next(Entrances);
     }
 
     string Next(string[] lines) => lines[_line++ % lines.Length];

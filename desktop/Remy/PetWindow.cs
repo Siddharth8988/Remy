@@ -26,6 +26,9 @@ public sealed class PetWindow : OverlayWindow
     readonly SignalReader _signals = new();
     readonly DispatcherTimer _senses = new() { Interval = TimeSpan.FromSeconds(2) };
     readonly DispatcherTimer _remarkTimer = new() { Interval = TimeSpan.FromSeconds(1.8) };
+    // Time to wave goodbye before hiding.
+    readonly DispatcherTimer _leaving = new() { Interval = TimeSpan.FromSeconds(1.4) };
+    bool _entering;
     readonly ScaleTransform _squash = new(1, 1);
     string? _remark;
     bool _keepAway, _dragged, _behind;
@@ -87,6 +90,7 @@ public sealed class PetWindow : OverlayWindow
         _senses.Tick += (_, _) => Sense();
         _senses.Start();
         _remarkTimer.Tick += (_, _) => Remark(null);
+        _leaving.Tick += (_, _) => UpdateVisible();
         _watch.Tick += (_, _) => Watch();
         // Another monitor's scaling changes Remy's size, but its feet stay put.
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(Look);
@@ -185,9 +189,19 @@ public sealed class PetWindow : OverlayWindow
     /// <summary>For the shortcut. Also brings back a Remy the user hid.</summary>
     public void Wake()
     {
-        if (HiddenByUser) ToggleVisible();
+        if (_leaving.IsEnabled)
+        {
+            _leaving.Stop();
+            HiddenByUser = false;
+        }
+        else if (HiddenByUser)
+        {
+            ToggleVisible();
+            return;
+        }
         if (!IsVisible) return;
         Remark(_behaviour.Wake());
+        if (_animator.Pose == Pose.Jump && !_body.IsMoving) Start([new(Pose.Jump, _body.X, _body.Y)], _body.Ground);
         ShowFrame();
     }
 
@@ -252,6 +266,7 @@ public sealed class PetWindow : OverlayWindow
         _frameTimer.Stop();
         _senses.Stop();
         _remarkTimer.Stop();
+        _leaving.Stop();
         _watch.Stop();
         _bubble.Close();
         base.OnClosed(e);
@@ -290,6 +305,7 @@ public sealed class PetWindow : OverlayWindow
     public void PickUp(Pose how)
     {
         _dragged = true;
+        _entering = false;
         _chaseUntil = 0;
         _cursorX = Pointer().X;
         // A laugh still running would block the swing.
@@ -492,6 +508,12 @@ public sealed class PetWindow : OverlayWindow
         _travel = _body.Pose;
         if (_travel is { } pose) _animator.Play(new Step(pose, 0));
         else if (_animator.Pose != last) { }
+        else if (_entering)
+        {
+            _entering = false;
+            Remark(_behaviour.Enter());
+            Squash(0.8);
+        }
         else if (last == Pose.Jump && _behaviour.Land(_body.LastDrop, Area.Height) is { Length: > 0 } landing)
         {
             _animator.Play(landing);
@@ -516,14 +538,48 @@ public sealed class PetWindow : OverlayWindow
     /// <summary>What the user chose. Remy can also be away for a full-screen app.</summary>
     public bool HiddenByUser { get; private set; }
 
+    /// <summary>Waves goodbye and hides, or drops back in. Asked again while waving, Remy hides at once.</summary>
     public void ToggleVisible()
     {
-        HiddenByUser = !HiddenByUser;
+        if (!_leaving.IsEnabled)
+        {
+            HiddenByUser = !HiddenByUser;
+            if (IsVisible) { Leave(); return; }
+            if (!HiddenByUser && !_keepAway) { Enter(); return; }
+        }
         UpdateVisible();
+    }
+
+    void Leave()
+    {
+        _entering = false;
+        _chaseUntil = 0;
+        if (_body.Pose is Pose.RunRight or Pose.AllFours)
+        {
+            _body.Stop();
+            Arrive();
+        }
+        Remark(_behaviour.Goodbye(!_body.IsMoving && !IsHeld));
+        ShowFrame();
+        _leaving.Start();
+    }
+
+    void Enter()
+    {
+        _animator.Reset();
+        _travel = null;
+        _entering = true;
+        var (pet, area) = (Pet, Area);
+        // Moved first, so that Remy is not seen where it was.
+        MovePet(Motion.KeepInside(pet with { Y = area.Top }, area));
+        Show();
+        pet = Pet;
+        Settle(pet.X + pet.Width / 2.0, pet.Bottom);
     }
 
     void UpdateVisible()
     {
+        _leaving.Stop();
         bool show = !HiddenByUser && !_keepAway;
         if (show == IsVisible) return;
         if (!show)

@@ -151,6 +151,14 @@ The user then confirmed it with Remy started from their own terminal, including 
 
 **Not tested live:** the tray message for a shortcut that is already taken when Remy starts.
 
+**Added on request (2026-12-31):**
+
+- Called while it rests, Remy hops, looks around or waves along with its answer. When it is doing something else it only answers.
+- Hiding, by shortcut or from the tray, makes it wave "Bye bye!" for 1.4 seconds first. Asked again meanwhile, it hides at once; called meanwhile, it stays. A sleeping Remy only mumbles, and one in the air or in your hand only says it.
+- Brought back, it drops in from the top of the screen, lands on its feet and waves. After a full-screen app it still just carries on where it was.
+
+`--live` now checks these too.
+
 ## M6: Conversation
 
 Ollama connection, thinking animation, speech bubble, expanded chat, cancel, shortcuts for chat and cancel, status display and local memory with view, edit and clear.
