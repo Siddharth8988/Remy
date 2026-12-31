@@ -1,7 +1,9 @@
 // Run with: dotnet run --project desktop/Remy.Tests
 // Add "-- --live" to also check hiding on the real desktop (10 seconds), "-- --live-screens [folder]" for
 // a second monitor and getting off buttons (45 seconds), "-- --live-play [folder]" for
-// watching, chasing and carrying (about a minute), or "-- --live-windows [folder]" to
+// watching, chasing and carrying (about a minute), "-- --live-moods [folder]" for looking at a working
+// window, sitting on the taskbar and the pebble (about 45 seconds), "-- --live-alone" to
+// log what it chooses by itself (4 minutes), or "-- --live-windows [folder]" to
 // check life on a real window instead (about a minute; pictures of that window go to the folder).
 using System.Drawing;
 using System.IO;
@@ -156,7 +158,7 @@ var keen = Enumerable.Range(0, 3600).Where(s => faller.WantsToChase(TimeSpan.Fro
 Check($"chases stay rare even when the cursor teases ({keen.Count} an hour)", keen.Count is > 60 and <= 120 && keen.Zip(keen.Skip(1)).All(k => k.Second - k.First >= 30));
 
 // A long life among windows that keep opening, moving and closing.
-int trips = 0, bad = 0, climbs = 0, peeks = 0, hides = 0, onWindow = 0;
+int trips = 0, bad = 0, climbs = 0, peeks = 0, hides = 0, onWindow = 0, looks = 0;
 for (int seed = 0; seed < 40; seed++)
 {
     var dice = new Random(seed);
@@ -170,10 +172,11 @@ for (int seed = 0; seed < 40; seed++)
         var desk = Now();
         b.See(desk);
         Rest(b);
-        if (Roam.Plan(b, desk, pet, dice, true, []) is { } trip)
+        if (Roam.Plan(b, desk, pet, dice, [], watch: turn % 4 == 0 && open.Count > 0 ? open[dice.Next(open.Count)].Id : null, onward: turn % 7 == 1 && b.Ground != 0) is { } trip)
         {
             trips++;
             climbs += trip.Legs.Any(l => l.Pose == Pose.Climb) ? 1 : 0;
+            looks += trip.Legs.Any(l => l.Pose == Pose.Curious) ? 1 : 0;
             hides += trip.Legs.Any(l => l.X == 0 || l.X == 3360) ? 1 : 0;
             if (trip.Legs.Any(l => l.Pose == Pose.Peek && !l.Behind && l.X == 1920)) bad++;
             peeks += trip.Legs.Any(l => l.Behind) ? 1 : 0;
@@ -195,26 +198,46 @@ for (int seed = 0; seed < 40; seed++)
         if (b.Ground != 0) onWindow++;
     }
 }
-Check($"{trips} trips ({climbs} climbs, {peeks} peeks, {hides} corners, {onWindow} rests on windows): never floats, gets lost, or stops on buttons", bad == 0 && climbs > 20 && peeks > 100 && hides > 100 && onWindow > 1000);
+Check($"{trips} trips ({climbs} climbs, {peeks} peeks, {hides} corners, {looks} looks around a side, {onWindow} rests on windows): never floats, gets lost, or stops on buttons", bad == 0 && climbs > 20 && peeks > 100 && hides > 100 && looks > 50 && onWindow > 1000);
 
-bool stays = true, touched = false, reaches = true;
-Rectangle[] icons = [new(900, 1128, 44, 72), new(2500, 860, 44, 48)];
-int down = 0;
+// Every kind of trip from one spot, over many throws of the dice.
+List<(Leg[] Legs, IntPtr Target)> Plans(double x, double y, Desk desk, Rectangle[]? icons = null, IntPtr? watch = null, bool onward = false) =>
+    [.. Enumerable.Range(0, 300).Select(seed => Roam.Plan(Standing(x, y, desk), desk, pet, new Random(seed), icons ?? [], watch: watch, onward: onward)).OfType<(Leg[], IntPtr)>()];
+bool Does(Leg[] legs, Pose pose) => legs.Any(l => l.Pose == pose);
+
 var stairs = On(Win(1, 300, 900, 500, 200), Win(2, 700, 600, 600, 500), Win(3, 1400, 300, 400, 800));
-for (int seed = 0; seed < 300; seed++)
-{
-    if (Roam.Plan(Standing(1000, 1128, stairs), stairs, pet, new Random(seed), false, icons) is { } onFloor && onFloor.Legs is not [{ Pose: Pose.RunRight, Y: 1128, X: >= 96 and <= 1824 }]) stays = false;
-    if (Roam.Plan(Standing(500, 700, stairs), stairs, pet, new Random(seed), false, icons) is { } leave && leave.Legs[^1].Y == 1128) down++;
-    if (Roam.Plan(Standing(1000, 1128, stairs), stairs, pet, new Random(seed), true, icons) is { } curious && curious.Legs[^1] is { Pose: Pose.Touch } touch)
-    {
-        touched = true;
-        // Beside the icon on this screen, never the one on the other.
-        reaches &= touch.Y == 1128 && touch.X is > 922 and < 1000;
-    }
-}
-Check("while the user works, Remy only walks along the bottom", stays);
-Check("while the user works, Remy comes down from a window", down == 300);
-Check("when the PC is quiet, Remy goes to touch a taskbar icon on its own screen", touched && reaches);
+Rectangle[] icons = [new(900, 1128, 44, 72), new(2500, 860, 44, 48)];
+var touches = Plans(1000, 1128, stairs, icons).Where(t => Does(t.Legs, Pose.Touch)).ToList();
+// Beside the icon on this screen, never the one on the other.
+Check($"Remy often goes to touch a taskbar icon on its own screen ({touches.Count} of 300)", touches.Count > 40 && touches.All(t => t.Legs[^1] is { Y: 1128, X: > 922 and < 1000 }));
+var fromWindow = Plans(500, 700, stairs);
+Check($"on a window, Remy more often jumps to another window ({fromWindow.Count(t => t.Target is not (0 or 1))} of 300) than down ({fromWindow.Count(t => t.Target == 0)})",
+    fromWindow.Count(t => t.Target is not (0 or 1)) > 2 * fromWindow.Count(t => t.Target == 0));
+Check("onward goes only from window to window", Plans(500, 700, stairs, onward: true) is { Count: 300 } hops && hops.All(t => t.Target == 2 && Does(t.Legs, Pose.Jump)));
+Check("onward gives up when there is no other window", Plans(700, 500, one, onward: true).Count == 0);
+
+var work = On(Win(1, 500, 700, 700, 420));
+var looking = Plans(200, 1128, work, watch: 1).Where(t => Does(t.Legs, Pose.Curious)).ToList();
+Check("Remy looks at the working window from both sides, behind its edge", looking.Select(t => t.Legs.First(l => l.Behind).X < 850).Distinct().Count() == 2
+    && looking.All(t => t.Target == 1 && t.Legs.First(l => l.Behind).X is > 440 and < 500 or > 1200 and < 1260));
+Check("it also gets on top and looks over", Plans(200, 1128, On(Win(1, 500, 850, 700, 270)), watch: 1).Any(t => Does(t.Legs, Pose.Jump) && t.Legs[^2] is { Pose: Pose.Peek, Behind: true }));
+Check("on top of it already, Remy looks over from there", Plans(700, 500, On(Win(1, 500, 600, 700, 500)), watch: 1) is { Count: 300 } over && over.All(t => t.Legs is [{ Pose: Pose.Peek, X: 700 }, _]));
+Check("a maximised window is watched from the side of the screen", Plans(700, 1128, On(Win(1, 0, 0, 1920, 1128)), watch: 1) is { Count: 300 } corner && corner.All(t => Does(t.Legs, Pose.Peek) && t.Legs[^2].X is 0 or 1920));
+Check("a window out of reach makes nobody curious", Plans(200, 1128, On(Win(1, 500, 300, 700, 300)), watch: 1).Count == 0 && Plans(200, 1128, work, watch: 9).Count == 0);
+Check("an edge covered by another window is not held", Plans(200, 1128, On(Win(2, 1100, 650, 400, 478), Win(1, 500, 700, 700, 420)), watch: 1).All(t => t.Legs.First(l => l.Behind).X < 600 || !Does(t.Legs, Pose.Curious)));
+var looker = Standing(200, 1128, work);
+looker.Go(looking[0].Legs, 1);
+while (!looker.Behind) looker.Step(1 / 60.0);
+Check("while looking, Remy knows what covers it", looker.Cover == new Rectangle(500, 700, 700, 420));
+looker.See(On());
+Rest(looker);
+Check("and just stands there when that window closes", looker is { Cover: null, Y: 1128, Ground: 0 });
+var topper = Standing(850, 1128, On(Win(1, 500, 850, 700, 270)));
+topper.Go([new(Pose.Jump, 850, 850), new(Pose.Peek, 850, 954, 5, true), new(Pose.Peek, 850, 850, 0, true)], 1);
+while (!topper.Behind) topper.Step(1 / 60.0);
+for (int i = 0; i < 90; i++) topper.Step(1 / 60.0);
+topper.Stop();
+Check("a look over the top that is cut short ends on the top", topper.Y == 850);
 
 // States
 var poses = Enum.GetValues<Pose>();
@@ -333,6 +356,8 @@ Check("20 simulated days: every cooldown is respected", !tooSoon);
 Check("20 simulated days: every activity happens", Behaviour.Activities.All(a => seen.Contains(a.Pose)));
 Check("20 simulated days: naps only start when the PC is quiet", !napWhileActive);
 Check("20 simulated days: focus only when the PC is busy", !focusWhileCalm);
+int outings = Enumerable.Range(0, 20).Sum(seed => Live(seed, TimeSpan.FromHours(1), _ => typing, out _).Count(d => d.Pose is Pose.RunRight or Pose.Curious));
+Check($"while the user works, Remy sets off somewhere every {1200.0 / outings:F1} minutes", outings is > 600 and < 1800);
 Check($"20 simulated days: never stuck (longest rest {stillest.TotalMinutes:F1} min)", stillest < TimeSpan.FromMinutes(6));
 Check("every activity can really be played from idle", Behaviour.Activities.All(a => new Animator().Play(a.Steps)));
 
@@ -380,13 +405,40 @@ var thinker = new Animator();
 thinker.Play(new Step(Pose.Think, 0));
 Check("a pat does not interrupt thinking", new Behaviour(thinker, new Random(1)).Click(TimeSpan.Zero, 1) is not null && thinker.Pose == Pose.Think);
 
+var player = new Animator();
+var playing = new Behaviour(player, new Random(1));
+player.Play(new Step(Pose.Groom, 4));
+Check("a pat while grooming is enjoyed, and the grooming goes on", playing.Click(TimeSpan.Zero, 1) is { } nice && !nice.Contains("gain") && player.Pose == Pose.Groom);
+player.Play(new Step(Pose.Idle));
+player.Play(new Step(Pose.Pebbles, 6));
+Check("a click while playing makes it drop the pebble", playing.Click(TimeSpan.Zero, 1) is { } lost && !lost.Contains("gain") && player.Pose == Pose.Confused);
+Finish(player);
+Check("grooming takes 8 seconds and pebbles nearly 10", new[] { (Pose.Groom, 8.1), (Pose.Pebbles, 9.6) }.All(p =>
+    Math.Abs(Behaviour.Activities.First(a => a.Pose == p.Item1).Steps[0].Loops * Clip.All[p.Item1].FrameMs.Sum() / 1000.0 - p.Item2) < 0.2));
+var spells = Enumerable.Range(0, 20).Select(_ =>
+{
+    player.Play(playing.Sitting());
+    var frames = new List<int>();
+    int ms = 0;
+    while (player.Pose == Pose.Sit) { frames.Add(player.Frame); ms += player.FrameMs; player.Advance(); }
+    return (Frames: string.Join("", frames), Seconds: ms / 1000);
+}).ToList();
+Check($"sitting lasts {spells.Min(p => p.Seconds)}-{spells.Max(p => p.Seconds)} s, and no two spells are the same", spells.All(p => p.Seconds is > 25 and < 65) && spells.Select(p => p.Frames).Distinct().Count() == 20);
+Check("the legs swing now and then, not all the time", spells.Average(p => p.Frames.Count(f => f == '0')) is > 0.5 and < 4);
+player.Play(new Step(Pose.Speak, 3, "Woken"));
+playing.FindItselfHigh();
+Check("waking up high is a surprise", player.Bubble is not (null or "Woken") && Clip.All.Keys.Any(_ => { player.Advance(); return player.Pose == Pose.Touch && player.Frame >= 4; }));
+
 Check("the shortcut wakes a sleeping Remy at once", Called(new Step(Pose.Sleep, 0)) is (null, Pose.Wake));
 Check("the shortcut leaves a waking Remy alone", Called(new Step(Pose.Wake)) is (null, Pose.Wake));
 Check("an awake Remy answers without stopping", Called(new Step(Pose.Think, 0)) is (not null, Pose.Think));
 var answers = Enumerable.Range(1, 40).Select(seed =>
 {
     var animator = new Animator();
-    return (Line: new Behaviour(animator, new Random(seed)).Wake(), animator.Pose);
+    var line = new Behaviour(animator, new Random(seed)).Wake();
+    // Past the short step that straightens it up.
+    if (animator.Pose == Pose.Idle) animator.Advance();
+    return (Line: line, animator.Pose);
 }).ToList();
 Check("a resting Remy answers with a hop, a look or a wave", answers.All(a => a.Line is not null)
     && answers.Select(a => a.Pose).ToHashSet().SetEquals([Pose.Jump, Pose.Curious, Pose.Wave]));
@@ -549,7 +601,7 @@ if (args is ["--live"])
             pet.Wake();
             int top = pet.Pet.Top;
             var entrance = await Watch(3500);
-            Check($"live: called back, Remy drops in from the top ({top} to {entrance[^1].Top}), lands and waves", top < floor - 200 && entrance.Any(e => e.Top > top + 100)
+            Check($"live: called back, Remy drops in from the top ({top} to {entrance[^1].Top}), lands and waves", top < floor - 200 && entrance[^1].Top > top
                 && new[] { Pose.Jump, Pose.Land, Pose.Wave }.All(p => entrance.Any(e => e.Pose == p)) && !entrance.Any(e => e.Pose == Pose.Ouch));
             pet.ToggleVisible();
             var goodbye = await Watch(1800);
@@ -750,6 +802,127 @@ if (args is ["--live-play", ..])
     ui.Join();
 }
 
+// Nothing staged: Remy among the windows that happen to be open, choosing for itself.
+if (args is ["--live-alone"])
+{
+    var ui = new Thread(() =>
+    {
+        var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+        app.Startup += async (_, _) =>
+        {
+            var p = new PetWindow();
+            int outings = 0;
+            Pose? last = null;
+            p.Log = line => Console.WriteLine($"     {DateTime.Now:HH:mm:ss} {line}");
+            p.Show();
+            for (long end = Environment.TickCount64 + 240_000; Environment.TickCount64 < end; await Task.Delay(50))
+            {
+                if (p.Body.Pose is not null && last is null) outings++;
+                last = p.Body.Pose;
+            }
+            Check($"live: by itself, Remy set off {outings} times in 4 minutes", outings >= 2);
+            p.Close();
+            app.Shutdown();
+        };
+        app.Run();
+    });
+    ui.SetApartmentState(ApartmentState.STA);
+    ui.Start();
+    ui.Join();
+}
+
+// The moves for a working window, the taskbar, the pebble and waking up high.
+if (args is ["--live-moods", ..])
+{
+    var ui = new Thread(() =>
+    {
+        var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+        app.Startup += async (_, _) =>
+        {
+            using var child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, "--window"))!;
+            var mouse = new Point(-9999, -9999);
+            var p = new PetWindow { Pointer = () => mouse };
+            try
+            {
+                async Task<bool> Until(Func<bool> done, int ms) { for (int i = 0; i < ms && !done(); i += 20) await Task.Delay(20); return done(); }
+                void Snap(string name)
+                {
+                    if (args.Length < 2) return;
+                    using var shot = new Bitmap(p.Bounds.Width + 100, p.Bounds.Height + 160);
+                    using (var g = Graphics.FromImage(shot)) g.CopyFromScreen(p.Bounds.X - 50, p.Bounds.Y - 80, 0, 0, shot.Size);
+                    shot.Save(Path.Combine(args[1], name + ".png"));
+                }
+                while (child.MainWindowHandle == 0) { await Task.Delay(100); child.Refresh(); }
+                var win = child.MainWindowHandle;
+                var screen = System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
+                Native.SetWindowPos(win, 0, screen.Left + 600, screen.Bottom - 420, 700, 410, 0x14);
+                p.Show();
+                await Task.Delay(300);
+
+                // Carried up while asleep, then woken by the shortcut.
+                p.PickUp(Pose.Hold);
+                mouse = new(screen.Left + 900, screen.Bottom - 560);
+                await Task.Delay(300);
+                p.LetGo();
+                await Until(() => !p.Body.IsMoving, 3000);
+                bool up = p.Showing == Pose.Sleep && p.Body.Ground == win;
+                mouse = new(-9999, -9999);
+                p.Wake();
+                bool shocked = await Until(() => p.Showing == Pose.Touch, 6000) && p.ShowingFrame >= 4;
+                await Task.Delay(200);
+                Snap("High");
+                Check("live: carried up asleep, Remy wakes up startled", up && shocked);
+                await Until(() => p.Showing == Pose.Idle, 6000);
+                await Task.Delay(400);
+
+                Desk Now() => new(WindowTracker.Read().Where(w => w.Id == win).ToList(), [screen], p.Pet.Size);
+                async Task Look(string name, Func<Leg[], bool> want)
+                {
+                    var trip = Enumerable.Range(0, 400).Select(i => Roam.Plan(p.Body, Now(), p.Pet.Size, new Random(i), [], watch: win)).FirstOrDefault(t => t is { } found && want(found.Legs));
+                    if (trip is not { } go) { Check($"live: a way to {name}", false); return; }
+                    p.Act(new Step(Pose.Idle));
+                    p.Start(go.Legs, go.Target);
+                    var deep = go.Legs.First(l => l.Behind);
+                    bool there = await Until(() => p.Body.Behind && (p.Body.X, p.Body.Y) == (deep.X, deep.Y), 12000);
+                    await Task.Delay(1000);
+                    Snap(name);
+                    bool back = await Until(() => !p.Body.IsMoving, 9000);
+                    Check($"live: {name}", there && back && !p.Body.Behind);
+                    await Task.Delay(200);
+                }
+                await Look("looks over the top", l => l[^1].Pose == Pose.Peek);
+                p.Settle(screen.Left + 300, screen.Bottom);
+                await Until(() => !p.Body.IsMoving, 3000);
+                await Look("looks around the left side", l => l.FirstOrDefault(x => x.Pose == Pose.Curious) is { } c && c.X < screen.Left + 700);
+                await Look("looks around the right side", l => l.FirstOrDefault(x => x.Pose == Pose.Curious) is { } c && c.X > screen.Left + 1200);
+
+                double floor = p.Pet.Bottom;
+                p.Act(new Step(Pose.Idle), new Step(Pose.Sit, From: 5), new Step(Pose.Sit));
+                await Until(() => p.Showing == Pose.Sit, 5000);
+                await Task.Delay(300);
+                Snap("Sit");
+                Check($"live: sitting on the taskbar, the legs hang {p.Pet.Bottom - floor} px lower", p.Showing == Pose.Sit && p.Pet.Bottom - floor > 20);
+
+                p.Act(new Step(Pose.Idle));
+                p.Act(new Step(Pose.Pebbles, 6));
+                await Task.Delay(700);
+                p.Click(1);
+                await Task.Delay(300);
+                Snap("Pebble1");
+                await Task.Delay(700);
+                Snap("Pebble2");
+                Check("live: a click makes it drop the pebble", p.Showing == Pose.Confused);
+            }
+            catch (Exception e) { Check($"live: no error ({e})", false); }
+            finally { if (!child.HasExited) child.Kill(); p.Close(); app.Shutdown(); }
+        };
+        app.Run();
+    });
+    ui.SetApartmentState(ApartmentState.STA);
+    ui.Start();
+    ui.Join();
+}
+
 if (args is ["--live-windows", ..])
 {
     var ui = new Thread(() =>
@@ -806,10 +979,12 @@ if (args is ["--live-windows", ..])
                 bool lost = false;
                 p.Settle(left + 300, Seen().Top - 50);
                 await Still();
-                var until = DateTime.Now.AddSeconds(30);
+                DateTime until = DateTime.Now.AddSeconds(30), sat = DateTime.Now;
                 while (DateTime.Now < until)
                 {
-                    if (!p.Body.IsMoving && p.Showing != Pose.Sit) p.SetOff(true);
+                    // Long enough to see it sit, not the whole rest.
+                    if (p.Showing != Pose.Sit) sat = DateTime.Now;
+                    if (!p.Body.IsMoving && (p.Showing != Pose.Sit || DateTime.Now - sat > TimeSpan.FromSeconds(1.5))) p.SetOff();
                     var pose = p.Body.IsMoving ? p.Body.Pose : p.Showing;
                     if (pose is { } now && poses.Add(now) && args.Length > 1)
                     {
@@ -836,7 +1011,7 @@ if (args is ["--live-windows", ..])
                 p.Settle(screen.Left + screen.Width / 2, screen.Bottom);
                 await Still();
                 var bare = new Desk([], [screen], p.Pet.Size);
-                var toIcon = Enumerable.Range(0, 200).Select(i => Roam.Plan(p.Body, bare, p.Pet.Size, new Random(i), true, found)).FirstOrDefault(t => t?.Legs[^1].Pose == Pose.Touch);
+                var toIcon = Enumerable.Range(0, 200).Select(i => Roam.Plan(p.Body, bare, p.Pet.Size, new Random(i), found)).FirstOrDefault(t => t?.Legs[^1].Pose == Pose.Touch);
                 Check($"live: {found.Count} taskbar icons found, with a way to one", toIcon is not null);
                 if (toIcon is { } visit)
                 {

@@ -3,7 +3,7 @@ using System.Drawing;
 namespace Remy;
 
 /// <summary>One part of a journey: go to a spot in this pose, then wait there.</summary>
-/// <param name="Behind">Shown behind the window Remy stands on, to peek over it.</param>
+/// <param name="Behind">Hidden behind the window the journey leads to, except for what sticks out.</param>
 public sealed record Leg(Pose Pose, double X, double Y, double Wait = 0, bool Behind = false);
 
 /// <summary>
@@ -31,6 +31,8 @@ public sealed class Body
     /// <summary>The pose this movement needs, or null when standing.</summary>
     public Pose? Pose => _falling ? Remy.Pose.Jump : _allFours ? Remy.Pose.AllFours : _leg?.Pose;
     public bool Behind => _leg?.Behind ?? false;
+    /// <summary>The window Remy is behind, or null.</summary>
+    public Rectangle? Cover => Behind ? Find(_desk, _target) : null;
     public bool FacesLeft { get; private set; }
     /// <summary>How far the last landing fell; 0 after a jump.</summary>
     public double LastDrop { get; private set; }
@@ -49,7 +51,6 @@ public sealed class Body
         _legs.Clear();
         foreach (var leg in legs) _legs.Enqueue(leg);
         _target = target;
-        _edge = Y;
         LastDrop = 0;
         Next();
     }
@@ -129,8 +130,10 @@ public sealed class Body
     void Next()
     {
         (_from, _time) = ((X, Y), 0);
+        bool wasBehind = Behind;
         if (_legs.TryDequeue(out _leg))
         {
+            if (!wasBehind) _edge = Y;
             if (_leg.X != X) FacesLeft = _leg.X < X;
             _allFours = _leg.Pose == Remy.Pose.RunRight && Math.Abs(_leg.X - X) > _desk.LongWalk;
             return;

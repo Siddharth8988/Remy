@@ -89,7 +89,7 @@ Active and idle modes, activity monitor, weighted activity choice with cooldowns
 **Automated:** a simulated day shows no immediate repeats and respects cooldowns; brief CPU spikes do not flip modes; one click pats and three clicks wake.
 **Done when:** Remy runs for two hours without help, stuck states or interruptions.
 
-**How it behaves:** the PC counts as quiet after 90 seconds without input. Remy then does something every 6-20 seconds: grooming, pebbles, looking around or a four-minute nap. While you work it waits 12-30 seconds between activities and never starts a nap. Sustained CPU load above 60% makes it look focused. Three clicks within 3 seconds wake it, in about 3 seconds; waking by itself takes 6.4.
+**How it behaves:** the PC counts as quiet after 90 seconds without input. Remy then does something every 6-20 seconds: grooming, pebbles, looking around or a four-minute nap. While you work it waits 8-20 seconds between activities and never starts a nap. Sustained CPU load above 60% makes it look focused. Three clicks within 3 seconds wake it, in about 3 seconds; waking by itself takes 6.4.
 
 **Results:** the automated checks include 20 simulated days with no back-to-back repeats, broken cooldowns or stuck states. Real clicks were tested on the desktop. Remy hides for a full-screen window on its own screen, on either monitor, and stays for one on the other screen or for a maximised window.
 
@@ -112,13 +112,13 @@ Window tracking, surfaces, walking, jumping, falling, sitting, climbing, hanging
 - Slow the wake animation (about 3 s now) so the eye rub, stretch and yawn can each be seen.
 - Every pose has its own art. The long poses use 256 px cells, so Remy's window is wider than its body; the empty sides let clicks through.
 - Added on request: the eyes and nose follow a near cursor, short chases, being picked up, and landings after a long fall.
-- Touch taskbar icons curiously when the PC is quiet. Desktop icons are left out.
+- Touch taskbar icons curiously. Desktop icons are left out.
 
 **Automated:** visible-edge calculation for overlapping, maximised and off-screen windows; jump paths land where intended.
 **Manual:** move, minimise and close the window under Remy; test two monitors if available.
 **Done when:** Remy never floats, gets lost off-screen or covers a window's buttons for long.
 
-**How it behaves:** Remy goes on all fours for walks longer than two and a half times its width, and on two legs for shorter ones. While you work, Remy stays on the taskbar and comes down from windows. When the PC is quiet it also hides half off the screen in a bottom corner, reaches for taskbar icons without clicking them, walks, jumps to an edge within reach, climbs the side of a taller window, or peeks over the window it stands on. It rides along when that window moves, and falls when it closes, minimises, maximises or gets covered. It avoids stopping on another window's buttons, and leaves after about six seconds if it ends up there.
+**How it behaves:** Remy goes on all fours for walks longer than two and a half times its width, and on two legs for shorter ones. It moves among the windows whether you are working or not (changed on request, 2026-12-31; it used to wait for 90 quiet seconds, so it was hardly ever seen). It hides half off the screen in a bottom corner, reaches for taskbar icons without clicking them, walks, jumps to an edge within reach, climbs the side of a taller window, or peeks over the window it stands on. It rides along when that window moves, and falls when it closes, minimises, maximises or gets covered. It avoids stopping on another window's buttons, and leaves after about six seconds if it ends up there.
 
 **With the cursor:** while Remy stands idle, its eyes and nose follow a cursor within about two and a half body widths. When a near cursor gets away, one time in two it runs after it for up to five seconds, at most every 30 seconds, and never off its surface. When the cursor comes close, one time in three it goes for it, at most every 90 seconds. If the cursor lands on Remy before it has really run, it is startled at once instead. A click makes it giggle, and more clicks keep it laughing. Picked up, it holds on to the cursor or dangles by the scruff, and swings. After a fall of more than half the screen it lands on all fours, or one time in four hurts itself and complains.
 
@@ -126,7 +126,7 @@ Window tracking, surfaces, walking, jumping, falling, sitting, climbing, hanging
 
 `--live-screens` carries Remy to every monitor (tested at 100% and 150%) and checks that it gets off a window's buttons by itself; that took 9 seconds.
 
-**Not tested live:** Remy choosing its own trips after 90 quiet seconds; the tests start those trips directly.
+`--live-alone` leaves Remy to its own choices for four minutes and logs them.
 
 ## M5: Settings, startup and shortcuts
 
@@ -158,6 +158,16 @@ The user then confirmed it with Remy started from their own terminal, including 
 - Brought back, it drops in from the top of the screen, lands on its feet and waves. After a full-screen app it still just carries on where it was.
 
 `--live` now checks these too.
+
+**Behaviour changes on request (2026-12-31):**
+
+- **Sitting:** Remy also sits on the taskbar, as a rest of about 40 seconds. It mostly sits still, with a blink, a look down or a swing of the legs at random moments.
+- **Windows:** on a window, it prefers another window to the taskbar. Half of its landings lead straight to another jump, up to three times.
+- **Curious:** it is now always about the window you work in. Remy holds its edge and looks around a side or over the top. For a maximised window it looks in from the side of the screen; if the window is out of reach, it goes somewhere else.
+- **Grooming and pebbles** take 8 and 10 seconds. A click while grooming is enjoyed; a click while playing makes it drop the pebble.
+- **Waking up on a window** it was carried to while asleep is a surprise.
+
+`--live-moods` checks these on a real window. All live suites pass. Left alone for four minutes, Remy sat twice, walked and hid in a corner; the waits between activities were shortened after that run.
 
 ## M6: Conversation
 

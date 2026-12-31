@@ -76,7 +76,7 @@ borders, shadows, scenery or motion lines.
 | `ask.png` (**done**: `ask 7 --height 196 --feet --order 1,2,3,4,5,6`; pose 7 is a spare for the sparkle) | 6 | looks up hopefully, paws together, waiting for an answer |
 | `focus.png` (**done**: `focus 6 --height 195 --feet --order 1,2,4,5,4,6`) | 6 | concentrating, busy with its paws |
 | `curious.png` (**done**: `curious 6 --height 195 --feet --order 1,2,3,3,2,1`) | 6 | leans forward and looks closely |
-| `sit.png` (**done**: `sit 6 --height 204`) | 6 | sitting on an edge, legs swinging gently |
+| `sit.png` (**done**: `sit 6 --height 204 --order 2,3,4,5,6,1`, so it can start at the look, the blink or the still pose) | 6 | sitting on an edge, legs swinging gently |
 | `climb.png` (**done**: `climb 6 --height 202`) | 6 | seen from behind, pulling itself upward |
 | `hang.png` (**done**: `hang 4 --wide --height 198 --paws --order 1,2,3,2`; `hang-old.png` is the first try, not used) | 4 | holding an edge above with both paws, swaying |
 | `touch.png` (**done**: `touch 6 --height 195 --ground --order 1,2,3,4,5,1`) | 6 | facing right: leans, reaches out one paw, taps something, pulls back surprised, smiles |

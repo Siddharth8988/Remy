@@ -36,6 +36,9 @@ public sealed class WindowTracker : IDisposable
         _dispatcher.BeginInvoke(DispatcherPriority.Input, () => { _waiting = false; _changed(); });
     }
 
+    /// <summary>The window the user works in.</summary>
+    public static IntPtr Working() => GetForegroundWindow();
+
     /// <summary>Visible app windows, front to back.</summary>
     public static List<AppWindow> Read()
     {
@@ -69,6 +72,7 @@ public sealed class WindowTracker : IDisposable
 
     [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module, WinEvent callback, uint process, uint thread, uint flags);
     [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback, nint data);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);

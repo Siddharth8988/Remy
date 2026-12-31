@@ -22,7 +22,7 @@ public sealed record Clip(string File, int[] FrameMs, Pose[] Next, bool CanInter
         [Pose.AllFours] = new("all-fours", Even(8, 90), [Pose.Idle, Pose.Jump, Pose.Climb, Pose.Curious, Pose.Touch, Pose.Peek, Pose.RunRight]),
         [Pose.Wave] = new("wave", Even(4, 160), [Pose.Idle, Pose.Speak]),
         // Holds the way down until Remy lands, however far that is.
-        [Pose.Jump] = new("jump", [80, 160, 220, 5000, 110], [Pose.Idle, Pose.RunRight, Pose.Sit, Pose.Hang, Pose.Climb, Pose.AllFours, Pose.Land, Pose.Ouch]),
+        [Pose.Jump] = new("jump", [80, 160, 220, 5000, 110], [Pose.Idle, Pose.RunRight, Pose.Sit, Pose.Hang, Pose.Climb, Pose.AllFours, Pose.Land, Pose.Ouch, Pose.Peek]),
         // Waking is the only way out of sleep.
         [Pose.Sleep] = new("sleep", Even(6, 350), [Pose.Wake]),
         [Pose.Wake] = new("wake", [700, 500, 600, 1100, 1300, 1200, 500, 500], [Pose.Idle, Pose.Speak], CanInterrupt: false),
@@ -31,9 +31,10 @@ public sealed record Clip(string File, int[] FrameMs, Pose[] Next, bool CanInter
         [Pose.Confused] = new("confused", Even(6, 200), [Pose.Idle, Pose.Speak]),
         [Pose.Ask] = new("ask", Even(6, 220), [Pose.Idle, Pose.Think, Pose.Speak]),
         [Pose.Focus] = new("focus", Even(6, 180), ToIdle),
-        [Pose.Curious] = new("curious", Even(6, 220), ToIdle),
+        [Pose.Curious] = new("curious", [400, 250, 900, 900, 250, 600], ToIdle),
         [Pose.Peek] = new("peek", [500, 400, 500, 300, 600, 500], [Pose.Idle, Pose.RunRight, Pose.AllFours]),
-        [Pose.Sit] = new("sit", Even(6, 240), [Pose.Idle, Pose.Jump, Pose.Hang]),
+        // Swings its legs, looks down, blinks, sits still. Behaviour starts it at different frames, so it never looks like a loop.
+        [Pose.Sit] = new("sit", [260, 260, 260, 1300, 170, 2200], [Pose.Idle, Pose.Jump, Pose.Hang]),
         [Pose.Climb] = new("climb", Even(6, 150), [Pose.Idle, Pose.Jump, Pose.Sit, Pose.Hang]),
         [Pose.Hang] = new("hang", Even(4, 260), [Pose.Idle, Pose.Climb, Pose.Jump]),
         [Pose.Groom] = new("groom", [400, 180, 180, 220, 150, 150, 150, 600], ToIdle),
@@ -45,7 +46,7 @@ public sealed record Clip(string File, int[] FrameMs, Pose[] Next, bool CanInter
         [Pose.Scruff] = new("scruff", Even(4, 300), ToIdle),
         [Pose.Land] = new("land", [120, 180, 250, 250], ToIdle),
         [Pose.Ouch] = new("ouch", Even(6, 250), ToIdle),
-        [Pose.Pebbles] = new("pebbles", Even(8, 200), ToIdle),
+        [Pose.Pebbles] = new("pebbles", Even(8, 200), [Pose.Idle, Pose.Confused]),
     };
 
     // The user can pick Remy up, or the ground vanish, at any time. Only sleeping and waking carry on regardless.

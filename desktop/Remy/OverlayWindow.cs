@@ -49,9 +49,7 @@ public abstract class OverlayWindow : Window
 
     public void MoveTo(Point p) => SetWindowPos(_handle, IntPtr.Zero, p.X, p.Y, 0, 0, NoSize | NoZOrder | NoActivatePos);
 
-    /// <summary>Puts this just behind another app's window, which also ends floating above everything.</summary>
-    public void PutBehind(IntPtr window) => SetWindowPos(_handle, window, 0, 0, 0, 0, NoSize | NoMove | NoActivatePos);
-
+    /// <summary>Above other windows that also stay on top, such as the taskbar.</summary>
     public void PutOnTop() => SetWindowPos(_handle, AlwaysOnTop, 0, 0, 0, 0, NoSize | NoMove | NoActivatePos);
 
     static readonly IntPtr AlwaysOnTop = -1;

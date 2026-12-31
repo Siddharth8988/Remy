@@ -128,9 +128,9 @@ Needed first as extra rows: sleep, wake with stretch and yawn, thinking, speakin
 4. Update when windows move, using Windows events instead of constant polling.
 5. If the ground disappears, Remy falls to the next surface.
 
-A trip is a list of steps, each with a pose, a spot and a wait. `Roam` picks one that is possible now, and `Body` carries it out. If a window involved moves or closes, the trip ends. While you work, trips stay on the taskbar.
+A trip is a list of steps, each with a pose, a spot and a wait. `Roam` picks one that is possible now, and `Body` carries it out. If a window involved moves or closes, the trip ends. To look around a window, Remy stays in front of everything but hides the part of itself that would be behind it.
 
-Taskbar icons are found through Windows UI Automation, by position only. It can take a tenth of a second, so it runs in the background, and only while the PC is quiet.
+Taskbar icons are found through Windows UI Automation, by position only. It can take a tenth of a second, so it runs in the background, at most every 30 seconds.
 
 **Limit:** a maximised window has no usable top edge. If you mostly work maximised, Remy will mainly use the taskbar edge and screen corners.
 

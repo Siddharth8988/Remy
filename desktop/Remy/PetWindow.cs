@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
@@ -31,12 +32,17 @@ public sealed class PetWindow : OverlayWindow
     bool _entering;
     readonly ScaleTransform _squash = new(1, 1);
     string? _remark;
-    bool _keepAway, _dragged, _behind;
+    bool _keepAway, _dragged, _movedAsleep;
     int _clicks;
     const int ClickSlack = 5;
     double _grabX, _grabY, _cursorX, _swing, _swingSpeed;
     readonly RotateTransform _dangle = new();
     readonly Image _eyes = new();
+    // Remy without the part behind a window, and the paws that hold on to that window's edge.
+    readonly Grid _stage = new();
+    readonly Image[] _paws = [new(), new()];
+    // Cut from the art: a raised paw, and the pebble in the air. Both in art pixels.
+    static readonly Int32Rect PawArt = new(158, 5, 26, 24), PebbleArt = new(15, 10, 32, 30);
     readonly TranslateTransform _gaze = new();
     readonly (ImageSource[] Blank, ImageSource[] Features)? _face = Sprites.LoadFace(Path.Combine(AppContext.BaseDirectory, "Sprites"));
     readonly DispatcherTimer _watch = new() { Interval = Far };
@@ -53,6 +59,12 @@ public sealed class PetWindow : OverlayWindow
     public Body Body => _body;
     public Pose Showing => _animator.Pose;
     public int ShowingFrame => _animator.Frame;
+    /// <summary>For the live test: plays this now.</summary>
+    public void Act(params Step[] steps)
+    {
+        _animator.Play(steps);
+        ShowFrame();
+    }
     readonly WindowTracker _windows;
     Pose? _travel;
     int _inTheWay;
@@ -83,9 +95,27 @@ public sealed class PetWindow : OverlayWindow
             Children = { _image, _eyes },
         };
         _eyes.RenderTransform = _gaze;
-        Content = layers;
+        _stage.Children.Add(layers);
+        var root = new Grid { Children = { _stage } };
+        foreach (var paw in _paws)
+        {
+            paw.Source = Part(Pose.Hang, 1, PawArt);
+            Pin(paw, PawArt);
+            paw.Visibility = Visibility.Hidden;
+            root.Children.Add(paw);
+        }
+        Content = root;
         ShowFrame();
-        _frameTimer.Tick += (_, _) => { _animator.Advance(); ShowFrame(); };
+        _frameTimer.Tick += (_, _) =>
+        {
+            _animator.Advance();
+            if (_movedAsleep && _animator.Pose is not (Pose.Sleep or Pose.Wake))
+            {
+                _movedAsleep = false;
+                if (_body.Ground != IntPtr.Zero && !_body.IsMoving && !IsHeld) _behaviour.FindItselfHigh();
+            }
+            ShowFrame();
+        };
         // Runs while hidden too, to notice when a full-screen app closes.
         _senses.Tick += (_, _) => Sense();
         _senses.Start();
@@ -117,16 +147,16 @@ public sealed class PetWindow : OverlayWindow
         if (Log is not null && _logged != _animator.Pose)
         {
             _logged = _animator.Pose;
-            Log($"{_logged} active={_behaviour.IsActive} busy={_behaviour.IsBusy} feet={_body.X:F0},{_body.Y:F0} window={_body.Ground:X} behind={_behind}");
+            Log($"{_logged} active={_behaviour.IsActive} busy={_behaviour.IsBusy} feet={_body.X:F0},{_body.Y:F0} window={_body.Ground:X} behind={_body.Behind}");
         }
         bool gazing = IsGazing && _animator.Pose == Pose.Idle;
         _image.Source = gazing ? _face!.Value.Blank[_animator.Frame] : _sprites[_animator.Pose][_animator.Frame];
         _eyes.Source = gazing ? _face!.Value.Features[_animator.Frame] : null;
         // This art faces right, or leans in from the right-hand side.
-        _squash.ScaleX = _animator.Pose is Pose.RunRight or Pose.AllFours or Pose.Jump or Pose.Land or Pose.Touch or Pose.Peek && _body.FacesLeft ? -1 : 1;
+        _squash.ScaleX = _animator.Pose is Pose.RunRight or Pose.AllFours or Pose.Jump or Pose.Land or Pose.Touch or Pose.Peek && _body.FacesLeft || LooksRight ? -1 : 1;
         _frameTimer.Interval = TimeSpan.FromMilliseconds(_animator.FrameMs);
         // Sitting down and getting up change the height.
-        if (_body.Ground != IntPtr.Zero && !_body.IsMoving && !IsHeld) Place();
+        if (IsVisible && !_body.IsMoving && !IsHeld) Place();
         ShowBubble();
     }
 
@@ -159,15 +189,24 @@ public sealed class PetWindow : OverlayWindow
         Look();
         if (_body.IsMoving) return;
         FindIcons();
+        // A click on the taskbar brings it to the front, over the legs hanging there.
+        if (_animator.Pose == Pose.Sit) PutOnTop();
         _inTheWay = ReadDesk().CoversButtons(_body.X, _body.Y) ? _inTheWay + 1 : 0;
         // Covering a window's buttons for about six seconds is long enough.
         if (_inTheWay >= 3)
         {
             if (_animator.Pose == Pose.Sleep) { _animator.Play(new Step(Pose.Wake)); ShowFrame(); return; }
-            if (_animator.IsResting && SetOff(!_behaviour.IsActive, mustMove: true)) return;
+            if ((_animator.IsResting || _animator.Pose == Pose.Sit) && SetOff(mustMove: true)) return;
         }
         if (!_behaviour.Update(TimeSpan.FromMilliseconds(Environment.TickCount64), signals)) return;
-        if (_animator.Pose == Pose.RunRight && !SetOff(!_behaviour.IsActive)) _animator.Play(new Step(Pose.Idle));
+        bool possible = _animator.Pose switch
+        {
+            Pose.RunRight => SetOff(),
+            Pose.Curious => SetOff(watch: WindowTracker.Working()) || SetOff(),
+            Pose.Sit => CanSit(),
+            _ => true,
+        };
+        if (!possible) _animator.Play(new Step(Pose.Idle));
         ShowFrame();
     }
 
@@ -181,6 +220,7 @@ public sealed class PetWindow : OverlayWindow
         }
         if (_animator.Pose == Pose.Giggle) Shake();
         else if (_animator.Pose == pose) return;
+        if (pose == Pose.Pebbles) DropPebble();
         // Waking ends any sleepy mumbling.
         if (pose == Pose.Sleep) Remark(null);
         ShowFrame();
@@ -215,6 +255,33 @@ public sealed class PetWindow : OverlayWindow
             rock.KeyFrames.Add(new EasingDoubleKeyFrame(angles[i], TimeSpan.FromMilliseconds(140 * (i + 1)), new SineEase { EasingMode = EasingMode.EaseInOut }));
         _dangle.BeginAnimation(RotateTransform.AngleProperty, rock);
         Squash(0.96, 5);
+    }
+
+    /// <summary>It falls out of the paws, bounces and rolls away.</summary>
+    void DropPebble()
+    {
+        var spot = new TranslateTransform();
+        var pebble = new Image { Source = Part(Pose.Pebbles, 6, PebbleArt), RenderTransform = spot };
+        Pin(pebble, PebbleArt);
+        // Art pixels: from the paws to the ground, and out to the side.
+        double unit = Width / Sprites.WideCell;
+        var time = TimeSpan.FromSeconds(0.9);
+        var fall = new DoubleAnimation(100 * unit, (Sprites.CellHeight - PebbleArt.Height) * unit, time) { EasingFunction = new BounceEase { Bounces = 2, Bounciness = 3 } };
+        var fade = new DoubleAnimation(0, TimeSpan.FromSeconds(0.4)) { BeginTime = TimeSpan.FromSeconds(1.4) };
+        fade.Completed += (_, _) => _stage.Children.Remove(pebble);
+        _stage.Children.Add(pebble);
+        spot.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(100 * unit, 6 * unit, TimeSpan.FromSeconds(1.2)) { EasingFunction = new QuadraticEase() });
+        spot.BeginAnimation(TranslateTransform.YProperty, fall);
+        pebble.BeginAnimation(OpacityProperty, fade);
+    }
+
+    /// <summary>A piece of one frame, or null while that pose has no art.</summary>
+    ImageSource? Part(Pose pose, int frame, Int32Rect part) => _sprites[pose][frame] is BitmapSource art ? new CroppedBitmap(art, part) : null;
+
+    void Pin(Image image, Int32Rect part)
+    {
+        (image.Width, image.Height) = (part.Width * Width / Sprites.WideCell, part.Height * Width / Sprites.WideCell);
+        (image.HorizontalAlignment, image.VerticalAlignment) = (HorizontalAlignment.Left, VerticalAlignment.Top);
     }
 
     void Squash(double to, int times = 1) =>
@@ -311,7 +378,8 @@ public sealed class PetWindow : OverlayWindow
         // A laugh still running would block the swing.
         _dangle.BeginAnimation(RotateTransform.AngleProperty, null);
         _body.Stop();
-        SyncOrder();
+        SyncCover();
+        _movedAsleep = false;
         _travel = _animator.Play(new Step(how, 0)) ? how : null;
         ShowFrame();
         _motion.Start(Carry);
@@ -347,6 +415,7 @@ public sealed class PetWindow : OverlayWindow
         _dragged = false;
         _motion.Stop();
         _dangle.Angle = _swing = _swingSpeed = 0;
+        _movedAsleep = _animator.Pose == Pose.Sleep;
         var pet = Pet;
         Settle(pet.X + pet.Width / 2.0, pet.Bottom);
     }
@@ -428,8 +497,8 @@ public sealed class PetWindow : OverlayWindow
         // One pixel up, because the bottom edge already belongs to the taskbar or the next screen.
         var area = Forms.Screen.FromPoint(new Point((int)_body.X, (int)_body.Y - 1)).WorkingArea;
         var spot = new Point((int)Math.Round(_body.X - pet.Width / 2.0), (int)Math.Round(_body.Y - pet.Height * (1 - FeetGap - (_animator.Pose == Pose.Sit ? LegDrop : 0))));
-        // Only the empty strip under the feet may stick out below. Sideways, half of Remy may, to hide in a corner.
-        spot.Y = Motion.KeepInside(new Rectangle(spot, pet.Size), area with { Height = area.Height + (int)Math.Ceiling(pet.Height * FeetGap) }).Y;
+        // Only the empty strip under the feet may stick out below, and legs over the taskbar. Sideways, half of Remy may, to hide in a corner.
+        spot.Y = Motion.KeepInside(new Rectangle(spot, pet.Size), area with { Height = area.Height + (int)Math.Ceiling(pet.Height * (FeetGap + (_animator.Pose == Pose.Sit ? LegDrop : 0))) }).Y;
         if (spot != pet.Location) MovePet(spot);
     }
 
@@ -446,7 +515,7 @@ public sealed class PetWindow : OverlayWindow
     public void Settle(double x, double y)
     {
         _body.Stop();
-        SyncOrder();
+        SyncCover();
         if (!IsVisible) return;
         var size = Pet.Size;
         var area = Forms.Screen.FromPoint(new Point((int)x, (int)y - 1)).WorkingArea;
@@ -455,11 +524,13 @@ public sealed class PetWindow : OverlayWindow
     }
 
     /// <summary>Starts a trip somewhere. Returns false when there is nowhere to go.</summary>
-    public bool SetOff(bool explore, bool mustMove = false)
+    public bool SetOff(bool mustMove = false, IntPtr? watch = null, bool onward = false)
     {
         var desk = ReadDesk();
         _body.See(desk);
-        if (_body.IsMoving || Roam.Plan(_body, desk, Pet.Size, Random.Shared, explore, _icons, mustMove) is not { } trip) return false;
+        if (_body.IsMoving || Roam.Plan(_body, desk, Pet.Size, Random.Shared, _icons, mustMove, watch, onward) is not { } trip) return false;
+        // Gets up first; few poses can start walking.
+        if (!onward) _animator.Play(new Step(Pose.Idle));
         Start(trip.Legs, trip.Target);
         return true;
     }
@@ -470,10 +541,10 @@ public sealed class PetWindow : OverlayWindow
         Continue();
     }
 
-    /// <summary>Icons are only touched while the PC is quiet, and rarely move, so an old answer will do.</summary>
+    /// <summary>Icons rarely move, so an old answer will do.</summary>
     async void FindIcons()
     {
-        if (_behaviour.IsActive || Environment.TickCount64 - _iconsAt < IconsAge) return;
+        if (Environment.TickCount64 - _iconsAt < IconsAge) return;
         _iconsAt = Environment.TickCount64;
         _icons = await Task.Run(TaskbarIcons.Read);
     }
@@ -489,15 +560,15 @@ public sealed class PetWindow : OverlayWindow
         _body.Step(seconds);
         if (!_body.IsMoving) { Place(); Arrive(); return; }
         SyncPose();
-        SyncOrder();
         Place();
+        SyncCover();
     }
 
     void Arrive()
     {
         _motion.Stop();
         SyncPose();
-        SyncOrder();
+        SyncCover();
     }
 
     /// <summary>Shows the pose the movement needs. A sleeping Remy stays asleep, even while falling.</summary>
@@ -519,20 +590,75 @@ public sealed class PetWindow : OverlayWindow
             _animator.Play(landing);
             Squash(0.8);
         }
-        // Rests on a window's edge after getting there.
-        else _animator.Play(last == Pose.Jump && CanSit() ? new Step(Pose.Sit, 8) : new Step(Pose.Idle));
+        // Sometimes a landing on one window is the start of the next jump.
+        else if (last == Pose.Jump && _body.LastDrop == 0 && _body.Ground != IntPtr.Zero && _hops < 3 && Random.Shared.Next(2) == 0 && SetOff(onward: true))
+        {
+            _hops++;
+            return;
+        }
+        // Rests on the edge after getting there; on the taskbar only sometimes.
+        else
+        {
+            _hops = 0;
+            _animator.Play(last == Pose.Jump && CanSit() && (_body.Ground != IntPtr.Zero || Random.Shared.Next(2) == 0) ? _behaviour.Sitting() : [new Step(Pose.Idle)]);
+        }
         ShowFrame();
     }
 
-    /// <summary>On a window, unless the legs would hang over its buttons.</summary>
-    bool CanSit() => _body.Ground != IntPtr.Zero && !ReadDesk().CoversButtons(_body.X, _body.Y + Pet.Height * LegDrop);
+    int _hops;
 
-    void SyncOrder()
+    /// <summary>On a window, unless the legs would hang over its buttons, or on a taskbar that has room for them.</summary>
+    bool CanSit()
     {
-        if (_body.Behind == _behind) return;
-        _behind = _body.Behind;
-        if (_behind) PutBehind(_body.Ground);
-        else PutOnTop();
+        double legs = Pet.Height * LegDrop;
+        if (_body.Ground != IntPtr.Zero) return !ReadDesk().CoversButtons(_body.X, _body.Y + legs);
+        var screen = Forms.Screen.FromPoint(new Point((int)_body.X, (int)_body.Y - 1));
+        return screen.Bounds.Bottom - screen.WorkingArea.Bottom >= legs;
+    }
+
+    /// <summary>Looking around the left side of a window; the art leans to the left.</summary>
+    bool LooksRight => _animator.Pose == Pose.Curious && _body.Cover is { } window && window.X + window.Width / 2 > _body.X;
+
+    /// <summary>Hides the part of Remy that is behind a window, and lets it hold the edge.</summary>
+    void SyncCover()
+    {
+        if (_body.Cover is not { } window)
+        {
+            _stage.Clip = null;
+            foreach (var paw in _paws) paw.Visibility = Visibility.Hidden;
+            return;
+        }
+        // From screen pixels to units in this window.
+        var bounds = Bounds;
+        double scale = Width / bounds.Width, unit = Width / Sprites.WideCell;
+        var cover = new Rect((window.X - bounds.X) * scale, (window.Y - bounds.Y) * scale, window.Width * scale, window.Height * scale);
+        _stage.Clip = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(0, 0, Width, Height)), new RectangleGeometry(cover));
+
+        const double Grip = 9; // How far a paw reaches over the edge, to its middle.
+        double middle = Width / 2;
+        for (int i = 0; i < _paws.Length; i++)
+        {
+            double x, y, turn;
+            bool holds;
+            if (_body.Pose == Pose.Peek)
+            {
+                // On both sides of the head, which leans to one side.
+                x = middle + (i == 0 ? -76 : 36) * unit * _squash.ScaleX;
+                (y, turn) = (cover.Top + Grip * unit, 180);
+                holds = cover.Top < Height * 0.7;
+            }
+            else
+            {
+                bool right = LooksRight;
+                double edge = right ? cover.Left : cover.Right;
+                (x, y, turn) = (edge + (right ? Grip : -Grip) * unit, (i == 0 ? 116 : 146) * unit, right ? 90 : -90);
+                holds = Math.Abs(edge - middle) < 70 * unit;
+            }
+            var paw = _paws[i];
+            paw.Visibility = holds ? Visibility.Visible : Visibility.Hidden;
+            paw.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
+            paw.RenderTransform = new TransformGroup { Children = { new RotateTransform(turn), new TranslateTransform(x - paw.Width / 2, y - paw.Height / 2) } };
+        }
     }
 
     /// <summary>What the user chose. Remy can also be away for a full-screen app.</summary>
@@ -568,13 +694,15 @@ public sealed class PetWindow : OverlayWindow
     {
         _animator.Reset();
         _travel = null;
+        _movedAsleep = false;
         _entering = true;
         var (pet, area) = (Pet, Area);
-        // Moved first, so that Remy is not seen where it was.
-        MovePet(Motion.KeepInside(pet with { Y = area.Top }, area));
+        // All before showing, so that Remy is not seen where it was.
+        var spot = Motion.KeepInside(pet with { Y = area.Top }, area);
+        MovePet(spot);
+        _body.Drop(spot.X + pet.Width / 2.0, spot.Y + pet.Height, ReadDesk());
         Show();
-        pet = Pet;
-        Settle(pet.X + pet.Width / 2.0, pet.Bottom);
+        Continue();
     }
 
     void UpdateVisible()

@@ -19,12 +19,15 @@ public sealed class Behaviour(Animator animator, Random random)
 
     public static readonly IReadOnlyList<Activity> Activities =
     [
-        new(Pose.Curious, 2, 2, TimeSpan.FromMinutes(1), new Step(Pose.Curious, 3)),
-        new(Pose.Groom, 3, 4, TimeSpan.FromMinutes(1), new Step(Pose.Groom, 2)),
-        new(Pose.Pebbles, 3, 4, TimeSpan.FromSeconds(90), new Step(Pose.Pebbles, 3)),
+        // About the window the user works in. The window code replaces the steps with a journey there, or elsewhere if there is no way.
+        new(Pose.Curious, 4, 2, TimeSpan.FromMinutes(1), new Step(Pose.Curious, 2)),
+        new(Pose.Groom, 3, 4, TimeSpan.FromMinutes(1), new Step(Pose.Groom, 4)),
+        new(Pose.Pebbles, 3, 4, TimeSpan.FromSeconds(90), new Step(Pose.Pebbles, 6)),
+        // Update plays Sitting instead of these steps.
+        new(Pose.Sit, 4, 5, TimeSpan.FromSeconds(90), new Step(Pose.Sit)),
         new(Pose.Wave, 1, 0, TimeSpan.FromMinutes(15), new Step(Pose.Wave, 2)),
         // Going somewhere. The window code replaces the steps with a real journey.
-        new(Pose.RunRight, 4, 5, TimeSpan.FromSeconds(40), new Step(Pose.RunRight, 4)),
+        new(Pose.RunRight, 8, 8, TimeSpan.FromSeconds(30), new Step(Pose.RunRight, 4)),
         // A nap of about four minutes. Only a quiet computer starts one.
         new(Pose.Sleep, 0, 5, TimeSpan.FromMinutes(15), new Step(Pose.Sleep, 2, "z z z"), new Step(Pose.Sleep, 115), new Step(Pose.Wake)),
         // Weighted only while the computer is busy.
@@ -33,6 +36,9 @@ public sealed class Behaviour(Animator animator, Random random)
 
     static readonly string[] AsleepPats = ["mmh...", "zz... hehe...", "...warm..."];
     static readonly string[] AwakePats = ["Hehe!", "That tickles!", "Again, again!"];
+    static readonly string[] GroomPats = ["Mmm... right there.", "Ahh, that's nice.", "A bit to the left..."];
+    static readonly string[] Dropped = ["My pebble!", "Hey! I dropped it!", "Nooo, my favourite one!"];
+    static readonly string[] Lifted = ["Eep! How did I get so HIGH?!", "Whoa! Who put me up here?", "Wait... where did the floor go?!"];
     static readonly string[] Woken = ["Mmh... I'm up, I'm up!", "Oh! Hi! I was just resting my eyes.", "Five more min... okay!"];
 
     static readonly string[] Called = ["You called?", "I'm up! I'm up!", "Right here!"];
@@ -96,11 +102,11 @@ public sealed class Behaviour(Animator animator, Random random)
             return false;
         }
         // Less often while the user works, so Remy does not distract.
-        _due ??= now + TimeSpan.FromSeconds(IsActive && !IsBusy ? random.Next(12, 30) : random.Next(6, 20));
+        _due ??= now + TimeSpan.FromSeconds(IsActive && !IsBusy ? random.Next(8, 20) : random.Next(6, 20));
         if (now < _due) return false;
         _due = null;
 
-        if (Pick(now) is not { } next || !animator.Play(next.Steps)) return false;
+        if (Pick(now) is not { } next || !animator.Play(next.Pose == Pose.Sit ? Sitting() : next.Steps)) return false;
         _started[next.Pose] = now;
         _last = next.Pose;
         return true;
@@ -132,6 +138,12 @@ public sealed class Behaviour(Animator animator, Random random)
             return Wake();
         }
         if (animator.Pose == Pose.Wake) return null;
+        if (animator.Pose == Pose.Groom) return count == 1 ? Next(GroomPats) : null;
+        if (animator.Pose == Pose.Pebbles)
+        {
+            animator.Play(new Step(Pose.Confused, 2));
+            return Next(Dropped);
+        }
         // Every further click keeps the laugh going.
         if (animator.Pose == Pose.Giggle) animator.Play(new Step(Pose.Giggle, From: 1));
         // Never cuts off something Remy is already doing, except being startled by the cursor that tickles it.
@@ -145,13 +157,30 @@ public sealed class Behaviour(Animator animator, Random random)
         if (animator.Pose == Pose.Wake) return null;
         if (animator.Pose != Pose.Sleep)
         {
-            // Never cuts off something Remy is already doing. The window code turns the jump into a real hop.
-            if (animator.IsResting) animator.Play(random.Next(3) switch { 0 => new Step(Pose.Jump), 1 => new Step(Pose.Curious), _ => new Step(Pose.Wave, 2) });
+            // Never cuts off something Remy is already doing, except sitting. The window code turns the jump into a real hop.
+            if (animator.IsResting || animator.Pose == Pose.Sit)
+            {
+                int answer = random.Next(3);
+                if (answer == 0) animator.Play(new Step(Pose.Jump));
+                else animator.Play(Straighten, answer == 1 ? new Step(Pose.Curious) : new Step(Pose.Wave, 2));
+            }
             return Next(Called);
         }
         _nudges.Clear();
         animator.Play(new Step(Pose.Wake, Speed: 2), new Step(Pose.Speak, 3, Next(Woken)));
         return null;
+    }
+
+    /// <summary>About 40 seconds of sitting: mostly still, with a blink, a look down or a swing of the legs now and then.</summary>
+    public Step[] Sitting() =>
+        [new(Pose.Sit, From: 5), .. Enumerable.Range(0, 14).Select(_ => new Step(Pose.Sit, From: random.Next(10) switch { 0 => 0, < 3 => 3, < 6 => 4, _ => 5 }))];
+
+    /// <summary>For waking up on a window it did not fall asleep on.</summary>
+    public void FindItselfHigh()
+    {
+        string line = Next(Lifted);
+        // The last frames of the touch art jump back with wide eyes.
+        animator.Play(Straighten with { Bubble = line }, new Step(Pose.Touch, Bubble: line, From: 4), Straighten with { Bubble = line }, new Step(Pose.Confused, 2, line));
     }
 
     /// <summary>Waves before Remy hides. Returns what to say.</summary>
