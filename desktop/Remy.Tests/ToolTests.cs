@@ -239,6 +239,25 @@ static class ToolTests
             for (int i = 0; i < 12; i++) File.WriteAllText(In($"many {i}.txt"), "");
             check("a long list is cut, and says so", await Do(new("search_files", ("words", "many")), No) is ({ } many, false) && many.Contains("I found 12") && many.Contains("8. ") && !many.Contains("9. "));
 
+            // Folders in folders, and types of files
+            string art = Directory.CreateDirectory(Path.Combine(root, "K3", "Art")).FullName;
+            Directory.CreateDirectory(Path.Combine(root, "K3", "Old", "Art"));
+            File.WriteAllText(Path.Combine(root, "K3", "Old", "Art", "wrong.png"), "");
+            foreach (var name in new[] { "otter.png", "sea.JPEG", "clip.mp4", "image.txt" }) File.WriteAllText(Path.Combine(art, name), "");
+            var images = await Do(Requests.Read("open an image from Art folder from K3 folder")!, No);
+            check("\"an image from Art folder from K3 folder\" lists only the images in there", !images.Failed && images.Words.Contains("I found 2") && images.Words.Contains(Path.Combine(art, "otter.png")) && images.Words.Contains("sea.JPEG") && !images.Words.Contains("wrong"));
+            computer.Opened.Clear();
+            check("and the number opens it", tools.Answer("1") is { } image && !(await Do(image, No)).Failed && computer.Opened is [var shown1] && shown1.StartsWith(art));
+            check("the only video there opens at once", (await Do(Requests.Read($"open a video from Art folder in {Path.Combine(root, "K3")}")!, No)).Words == "I opened clip.mp4.");
+            check("finding works the same", (await Do(Requests.Read("find all images in the Art folder in the K3 folder")!, No)).Words.Contains("I found 2"));
+            check("a folder that is not there is said", await Do(Requests.Read("open an image from Paint folder from K3 folder")!, No) is ({ } noFolder, true) && noFolder.Contains("Paint"));
+            computer.Opened.Clear();
+            check("when the model forgets the folder, Remy does not", (await Do(new("open", ("name", "image")), No, words: "I would love to see an image from Art folder from K3 folder")).Words.Contains("I found 2"));
+            computer.Opened.Clear();
+            check("a folder that the model names twice opens", !(await Do(new("open", ("name", "Art"), ("kind", "folder")), No, words: "a photo from the Art folder in the K3 folder")).Failed && computer.Opened is [var twiceNamed] && twiceNamed == art + "\\");
+            asked.Clear();
+            check("a nested place gives no way out of the chosen folders", (await Do(new("delete_file", ("file", "otter.png from Art folder in K3 folder")), Yes)).Failed && (await Do(new("move_file", ("file", In("report.pdf")), ("folder", $"Outside in {root}")), Yes)).Failed && asked.Count == 0 && File.Exists(Path.Combine(art, "otter.png")) && File.Exists(In("report.pdf")));
+
             // Time limits. The pretend Windows takes 1.5 seconds.
             computer.Delay = TimeSpan.FromSeconds(1.5);
             foreach (var (call, says) in new (Call, string)[] { (new("open", ("name", "chrome")), "too long"), (new("delete_file", ("file", "report.pdf")), "may still finish") })
@@ -370,6 +389,7 @@ static class ToolTests
             ("rename notes.txt to ideas.txt", "rename_file: notes.txt | new_name=ideas.txt"), ("move budget.xlsx to Documents", "move_file: budget.xlsx | folder=Documents"), ("add buy milk to todo.txt", "add_to_file: todo.txt | text=buy milk"), ("put budget.xlsx into the Archive folder", "move_file: budget.xlsx | folder=the Archive folder"), ("Put a line saying buy milk in todo.txt", "add_to_file: todo.txt | text=buy milk"), ("change Monday to Tuesday in plan.md", "replace_in_file: plan.md | old=Monday | new=Tuesday"), ("In plan.md change Monday to Tuesday", "replace_in_file: plan.md | old=Monday | new=Tuesday"),
             ("create a file called ideas.txt in E:\\Projects", "create_file: ideas.txt | folder=E:\\Projects"), ("make a file called shopping.txt with eggs and bread", "create_file: shopping.txt | text=eggs and bread"),
             ("search for youtube.com", "open_website: address=youtube.com"), ("open youtube.com", "open_website: address=youtube.com"), ("go to https://github.com/a?b=1", "open_website: address=https://github.com/a?b=1"), ("open notes.md", "open: notes.md"),
+            ("open an image from Art folder from K3 folder in D drive", "open: image | place=Art folder from K3 folder in D drive"), ("open the report in my K3 folder", "open: report | place=my K3 folder"), ("open the Art folder in drive D", "open: Art | kind=folder | place=drive D"), ("find images on D:", "search_files: images | place=D:"), ("open notes.txt in documents", "open: notes.txt | place=documents"),
             // For the model, or just chat.
             ("open Chrome and Notepad", ""), ("open a bank account", ""), ("open up about your feelings", ""), ("open files", ""), ("start over", ""), ("find a recipe for soup", ""), ("where is Paris?", ""), ("delete the last line in notes.txt", ""), ("remove the milk from my list", ""), ("rename a to b to c", ""),
             ("add a poem to notes.txt", ""), ("make a file poem.txt with a poem about rain", ""), ("move on to the next topic", ""), ("switch to Chrome and close Word", ""), ("What is an open question?", ""), ("How do I delete a file?", ""), ("hello", ""), ("", ""),

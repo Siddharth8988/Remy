@@ -11,6 +11,12 @@ public static class Requests
     // Only common endings, because "notes.md" is a file and not a website in Moldova.
     const string Site = @"(https?://\S+|www\.\S+|([a-z0-9-]+\.)+(com|org|net|edu|gov|io|in|co|ai|dev|app|tv|me|uk)([/?#]\S*)?)";
 
+    // Clearly a folder or drive. "Art folder from K3 folder in D drive" is one place too.
+    const string PlaceWords = @"(the |my )?([A-Za-z]:\S*|[A-Za-z]:\\.+|drive [A-Za-z]|desktop|documents|downloads|pictures|photos|music|videos|.+ (folder|drive|in (desktop|documents|downloads|pictures|music|videos)|(in|on|from|inside) ([A-Za-z]:\S*|[A-Za-z]:\\.+)))";
+
+    /// <summary>The folder or drive that the user named at the end, or null. The model often forgets it.</summary>
+    public static string? PlaceIn(string text) => Match(Regex.Replace(text, @"([\s,]+please)?[\s.!?]*$", "", Loose), $@"^.*? (in|on|from|inside) (?<place>{PlaceWords})$")?["place"];
+
     /// <summary>The tool calls that this text clearly asks for. More than one only for "open X and Y".</summary>
     public static Call[] ReadAll(string text) =>
         Read(text) is { } one ? [one]
@@ -28,12 +34,16 @@ public static class Requests
         if (Match(text, @"^(google|(search|look)( on)? (the web|the internet|online|google) for|look up|(search|find|look)( for)? (?=.+ (online|on google|on the web|on the internet)$)) ?(?<x>.+?)( online| on google| on the web| on the internet)?$") is { } web)
             return new("search_web", ("words", web["x"]));
 
+        // "An image" is any image, but only in a place: there are thousands elsewhere.
+        if (Match(text, $@"^(?<verb>open|find|show( me)?|search for|look for|list) (all |any |every )?(the |my |a |an |some |one )?(?<type>[a-z]+)( files?)? (in|on|from|inside) (?<place>{PlaceWords})$") is { } some && FileSearch.TypeOf(some["type"]) is not null)
+            return some["verb"].Equals("open", StringComparison.OrdinalIgnoreCase) ? new("open", ("name", some["type"]), ("place", some["place"])) : new("search_files", ("words", some["type"]), ("place", some["place"]));
+
         // Finding files, only when it is clearly about files: "find a recipe for soup" is not.
         if (Match(text, @"^(find|locate|search( for)?|look for|where is|where's|where are) (?<x>.+)$") is { } find)
         {
             string x = find["x"];
             string? place = null;
-            if (Match(x, @"^(?<x>.+?) (in|on|from) (?<place>(the |my )?([A-Za-z]:\S*|[A-Za-z]:\\.+|[A-Za-z] drive|desktop|documents|downloads|pictures|photos|music|videos|.+ folder))$") is { } both) (x, place) = (both["x"], both["place"]);
+            if (Match(x, $@"^(?<x>.+?) (in|on|from|inside) (?<place>{PlaceWords})$") is { } both) (x, place) = (both["x"], both["place"]);
             bool isFile = place is not null || Regex.IsMatch(x, $@"\b(files?|folders?|documents?|pdfs?|spreadsheets?)\b|\w{Ending}$", Loose);
             string words = Regex.Replace(x, @"^(all |any |every )?(the |my |a |an )?((files?|folders?|documents?) )?((called|named|about|with) )?| (files?|folders?|documents?)$", "", Loose);
             words = Regex.Replace(words, @"\bpdfs\b", "pdf", Loose);
@@ -48,12 +58,16 @@ public static class Requests
 
         if (Match(text, @"^(?<verb>open|launch|start) (?!(a|an|some|over|again|with|from|by|up)\b)(?<x>.+)$") is { } open && isOne)
         {
-            string x = Regex.Replace(open["x"], @"^(the|my) ", "", Loose), kind = open["verb"].Equals("open", StringComparison.OrdinalIgnoreCase) ? "" : "app";
+            string x = Regex.Replace(open["x"], @"^(the|my) ", "", Loose), kind = open["verb"].Equals("open", StringComparison.OrdinalIgnoreCase) ? "" : "app", place = "";
+            if (kind == "" && Match(x, $@"^(?<x>.+?) (in|on|from|inside) (?<place>{PlaceWords})$") is { } both) (x, place) = (both["x"], both["place"]);
             // "the folder photos", "photos folder"
             if (Match(x, @"^(?<kind>app|file|folder) ((called|named) )?(?<x>.+)$") is { } before) (kind, x) = (before["kind"], before["x"]);
             else if (Match(x, @"^(?<x>.+) (?<kind>app|file|folder)$") is { } after) (kind, x) = (after["kind"], after["x"]);
             if (IsVague(x) || (kind == "app" && x.Split(' ').Length > 4)) return null;
-            return kind == "" ? new("open", ("name", Bare(x))) : new("open", ("name", Bare(x)), ("kind", kind.ToLowerInvariant()));
+            var args = new Dictionary<string, string> { ["name"] = Bare(x) };
+            if (kind != "") args["kind"] = kind.ToLowerInvariant();
+            if (place != "") args["place"] = place;
+            return new("open", args);
         }
 
         // "remove" can also be about words in a file.

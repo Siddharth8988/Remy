@@ -11,15 +11,26 @@ public static class FileSearch
     // Full of files that nobody looks for by name.
     static readonly HashSet<string> Skipped = new(StringComparer.OrdinalIgnoreCase)
     {
-        "node_modules", "site-packages", "__pycache__", "AppData", "Windows", "ProgramData", "Program Files", "Program Files (x86)",
+        "node_modules", "site-packages", "__pycache__", "AppData", "Windows", "ProgramData", "Program Files", "Program Files (x86)", "anaconda3", "miniconda3",
     };
 
+    static readonly (string Names, string[] Endings)[] Types =
+    [
+        ("image picture photo", [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".heic", ".tif", ".tiff", ".svg"]), ("video movie", [".mp4", ".mkv", ".mov", ".avi", ".webm"]),
+        ("song audio music", [".mp3", ".wav", ".flac", ".m4a", ".ogg"]), ("pdf", [".pdf"]), ("document", [".docx", ".doc", ".odt", ".rtf", ".pdf", ".txt", ".md"]),
+        ("spreadsheet", [".xlsx", ".xls", ".ods", ".csv"]), ("presentation", [".pptx", ".ppt", ".odp"]),
+    ];
+
+    /// <summary>The endings of files that people call "image" or "videos", or null.</summary>
+    public static string[]? TypeOf(string word) => Types.FirstOrDefault(t => t.Names.Split(' ').Any(n => word.Equals(n, StringComparison.OrdinalIgnoreCase) || word.Equals(n + "s", StringComparison.OrdinalIgnoreCase))).Endings;
+
     /// <summary>Everything whose name has all these words: exact names first, then the newest.</summary>
-    public static List<Found> Find(string words, IEnumerable<string> places, CancellationToken stop)
+    /// <param name="endings">Only files of this type; then the words may be empty.</param>
+    public static List<Found> Find(string words, IEnumerable<string> places, CancellationToken stop, string[]? endings = null)
     {
         // "*.pdf" is a way to say ".pdf".
         string[] parts = words.Replace("*", "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 0) return [];
+        if (parts.Length == 0 && endings is null) return [];
         var found = new List<Found>();
         foreach (var place in places)
             found.AddRange(new FileSystemEnumerable<Found>(place, (ref FileSystemEntry e) => new(e.ToFullPath(), e.IsDirectory, e.LastWriteTimeUtc),
@@ -28,6 +39,7 @@ public static class FileSearch
                 ShouldIncludePredicate = (ref FileSystemEntry e) =>
                 {
                     stop.ThrowIfCancellationRequested();
+                    if (endings is not null && (e.IsDirectory || !endings.Contains(Path.GetExtension(e.FileName).ToString(), StringComparer.OrdinalIgnoreCase))) return false;
                     foreach (var part in parts)
                         if (!e.FileName.Contains(part, StringComparison.OrdinalIgnoreCase)) return false;
                     return true;

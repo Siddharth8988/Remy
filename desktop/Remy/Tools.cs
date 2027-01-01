@@ -46,7 +46,7 @@ public sealed class Tools(Computer computer, Func<IReadOnlyList<string>> folders
 
     static readonly Tool[] All =
     [
-        new("open", "Open", "Open an app, a file or a folder.", new("name", "Its name, in the user's words"), new("kind", "app, file or folder", true)),
+        new("open", "Open", "Open an app, a file or a folder.", new("name", "Its name, in the user's words"), new("kind", "app, file or folder", true), new("place", "Drive or folder it is in, if the user named one", true)),
         new("switch_window", "Switch window", "Bring an app that is already open to the front.", new Arg("name", "App or window title")),
         new("search_files", "Search files", "Only when the user asks where a file is or wants a list of files.", new("words", "Words from the file name"), new("place", "Drive or folder, if the user named one", true)),
         new("search_web", "Search web", "Search the internet in the user's browser.", new Arg("words", "What to search for")),
@@ -181,6 +181,8 @@ public sealed class Tools(Computer computer, Func<IReadOnlyList<string>> folders
     static Call Ground(Call call, string asked)
     {
         var args = new Dictionary<string, string>(call.Args);
+        // The model forgets it, or shortens it to the last folder.
+        if (call.Tool is "open" or "search_files" && Requests.PlaceIn(asked) is { } place) args["place"] = place;
         foreach (var name in args.Keys.Where(k => k is "name" or "file" or "folder" or "place" or "new_name" or "address").ToArray())
         {
             string value = args[name].Trim(), last = value.TrimEnd('\\', '/').Split('\\', '/')[^1];
@@ -207,7 +209,7 @@ public sealed class Tools(Computer computer, Func<IReadOnlyList<string>> folders
         {
             string list = Listed(options);
             _waiting = (call, arg);
-            return $"{question}\n{list}\nTell me its number.";
+            return $"{question}{(options.Count > Shown ? $" These are the first {Shown}." : "")}\n{list}\nTell me its number.";
         });
 
         switch (call.Tool)
@@ -218,17 +220,24 @@ public sealed class Tools(Computer computer, Func<IReadOnlyList<string>> folders
                 if (kind is not ("" or "app" or "file" or "folder")) throw new AssistantException("I can only open apps, files and folders.");
                 if (Referred(name) is { } known) return known is App one ? Open(one) : known is string item ? Open(item) : Show((OpenWindow)known);
                 if (Paths.IsFull(name)) return Open(name);
-                if (kind is "" or "app")
+                string? place = Get("place") is { } p ? Place(p, computer.Drives, stop) : null;
+                if (kind == "app" || (kind == "" && place is null))
                 {
                     var apps = Match(computer.Apps(), a => a.Name, name.ToLowerInvariant() is "vs code" or "vscode" ? "Visual Studio Code" : name);
                     if (apps.Count == 1) return Open(apps[0]);
                     if (apps.Count > 1) return Which("name", $"I know {apps.Count} apps like that. Which one?", apps);
                     if (kind == "app") throw new AssistantException($"I could not find an app called \"{name}\" in the Start menu.");
                 }
-                var files = Search(name, computer.Drives, stop).Where(f => kind != "folder" || f.IsFolder).Where(f => kind != "file" || !f.IsFolder).Select(f => f.Path).ToList();
+                // The model names the folder twice: open Art, in the Art folder.
+                if (place is not null && kind != "file" && Path.GetFileName(place).Equals(name, StringComparison.OrdinalIgnoreCase)) return Open(place);
+                IReadOnlyList<string> places = place is null ? computer.Drives : [place];
+                // "An image from the Art folder" is any image in there, unless a folder has that name.
+                var named = Search(name, places, stop);
+                if (place is not null && FileSearch.TypeOf(name) is { } endings && !named.Any(f => f.IsFolder && FileSearch.IsNamed(f, name))) named = FileSearch.Find("", places, stop, endings);
+                var files = named.Where(f => kind != "folder" || f.IsFolder).Where(f => kind != "file" || !f.IsFolder).Select(f => f.Path).ToList();
                 return files.Count switch
                 {
-                    0 => throw new AssistantException($"I could not find {(kind == "" ? "an app, file or folder" : $"a {kind}")} called \"{name}\".{(kind == "" && !name.Contains(' ') && !name.Contains('.') ? $" For a website, say \"open {name}.com\"." : "")}"),
+                    0 => throw new AssistantException($"I could not find {(kind == "" ? "an app, file or folder" : $"a {kind}")} called \"{name}\"{(place is null ? "" : $" in {place}")}.{(kind == "" && place is null && !name.Contains(' ') && !name.Contains('.') ? $" For a website, say \"open {name}.com\"." : "")}"),
                     1 => Open(files[0]),
                     _ => Which("name", $"I found {files.Count} like that. Which one?", files),
                 };
@@ -251,7 +260,8 @@ public sealed class Tools(Computer computer, Func<IReadOnlyList<string>> folders
                 string? place = Get("place") is { } p ? Place(p, computer.Drives, stop) : null;
                 return new(Risk.Read, $"\"{words}\"{(place is null ? "" : $" in {place}")}", stop =>
                 {
-                    var found = FileSearch.Find(words, place is null ? computer.Drives : [place], stop).Select(f => f.Path).ToList();
+                    IReadOnlyList<string> places = place is null ? computer.Drives : [place];
+                    var found = (place is not null && FileSearch.TypeOf(words) is { } type ? FileSearch.Find("", places, stop, type) : FileSearch.Find(words, places, stop)).Select(f => f.Path).ToList();
                     if (found.Count == 0) return $"I found nothing called \"{words}\"{(place is null ? "" : $" in {place}")}.";
                     string list = Listed(found);
                     return $"I found {found.Count}{(found.Count > Shown ? $". These are the first {Shown}" : "")}:\n{list}\nSay \"open 1\" to open one.";
@@ -413,7 +423,7 @@ public sealed class Tools(Computer computer, Func<IReadOnlyList<string>> folders
     List<Found> Search(string name, IReadOnlyList<string> places, CancellationToken stop)
     {
         // "notes.txt in documents"
-        if (Regex.Match(name, @"^(?<file>.+\.\w+) (in|from|on) (?<place>.+)$", RegexOptions.IgnoreCase) is { Success: true } both)
+        if (Regex.Match(name, @"^(?<file>.+\.\w+) (in|from|on|inside) (?<place>.+)$", RegexOptions.IgnoreCase) is { Success: true } both)
             (name, places) = (both.Groups["file"].Value, [Place(both.Groups["place"].Value, places, stop)]);
         Paths.Name(name);
         var found = FileSearch.Find(name, places.Where(Directory.Exists), stop);
@@ -424,17 +434,22 @@ public sealed class Tools(Computer computer, Func<IReadOnlyList<string>> folders
     /// <summary>The folder that the user named: a drive, a path, "downloads", or the name of a folder in these places.</summary>
     static string Place(string text, IReadOnlyList<string> places, CancellationToken stop)
     {
-        string name = Regex.Replace(text.Trim(), @"^(the|my) | (folder|drive)$", "", RegexOptions.IgnoreCase);
+        string name = Regex.Replace(text.Trim(), @"^((the|my) )?(drive (?=[a-z]$))?| (folder|drive)$", "", RegexOptions.IgnoreCase);
         if (Regex.IsMatch(name, "^[A-Za-z]$")) name += ":";
         if (Paths.IsFull(name) || Paths.Known(name) is not null)
         {
             string path = Paths.Full(Paths.Known(name) ?? name);
             return Directory.Exists(path) ? path : throw new AssistantException($"There is no folder {path}.");
         }
-        Paths.Name(name);
         var here = places.Where(Directory.Exists).ToList();
-        string[] found = [.. here.Where(p => Path.GetFileName(Path.TrimEndingDirectorySeparator(p)).Equals(name, StringComparison.OrdinalIgnoreCase))
+        string[] found = name.Contains('\\') ? [] : [.. here.Where(p => Path.GetFileName(Path.TrimEndingDirectorySeparator(p)).Equals(name, StringComparison.OrdinalIgnoreCase))
             .Concat(FileSearch.Find(name, here, stop).Where(f => f.IsFolder && Path.GetFileName(f.Path).Equals(name, StringComparison.OrdinalIgnoreCase)).Select(f => f.Path)).Distinct(StringComparer.OrdinalIgnoreCase)];
+        // "Art folder from K3 folder in D drive": the last one first, then what is inside it.
+        if (found.Length == 0 && Regex.Match(name, @"^(?<inner>.+) (in|from|on|inside) (?<outer>.+)$", RegexOptions.IgnoreCase) is { Success: true } nested)
+            return Place(nested.Groups["inner"].Value, [Place(nested.Groups["outer"].Value, places, stop)], stop);
+        Paths.Name(name);
+        // The one right there is meant, rather than one deep inside.
+        if (found.Where(f => here.Any(p => Paths.Same(Path.GetDirectoryName(f) ?? "", p))).ToArray() is [var near]) return near;
         return found.Length switch
         {
             0 => throw new AssistantException($"I could not find a folder called \"{name}\" there."),
