@@ -48,6 +48,12 @@ dotnet run --project desktop/Remy -c Release
 dotnet run --project desktop/Remy.Tests
 ```
 
+`dotnet run` closes Remy together with its terminal. To keep Remy open, build it and start the program itself:
+
+```powershell
+dotnet build desktop/Remy -c Release; Start-Process desktop/Remy/bin/Release/net10.0-windows/Remy.exe
+```
+
 Transparent window, tray icon with hide and exit, dragging, falling, single instance, correct scaling.
 
 **Automated:** position stays inside the screen's working area.
