@@ -49,7 +49,7 @@ public sealed class Tools(Computer computer, Func<IReadOnlyList<string>> folders
         new("open", "Open", "Open an app, a file or a folder.", new("name", "Its name, in the user's words"), new("kind", "app, file or folder", true), new("place", "Drive or folder it is in, if the user named one", true)),
         new("switch_window", "Switch window", "Bring an app that is already open to the front.", new Arg("name", "App or window title")),
         new("search_files", "Search files", "Only when the user asks where a file is or wants a list of files.", new("words", "Words from the file name"), new("place", "Drive or folder, if the user named one", true)),
-        new("search_web", "Search web", "Search the internet in the user's browser.", new Arg("words", "What to search for")),
+        new("search_web", "Search web", "Search the internet in the user's browser.", new("words", "What to search for"), new("site", "youtube, if the user wants a video", true)),
         new("open_website", "Open website", "Open a website whose address the user gave.", new Arg("address", "Its address, such as youtube.com", Max: 2000)),
         new("create_file", "Create file", "Create a new text file.", new("file", "File name"), new("folder", "Folder, if the user named one", true), new("text", "What to write in it", true, 4000)),
         new("rename_file", "Rename file", "Give a file a new name.", new("file", "File name now"), new("new_name", "New file name")),
@@ -270,8 +270,14 @@ public sealed class Tools(Computer computer, Func<IReadOnlyList<string>> folders
             case "search_web":
             {
                 string words = Get("words")!;
-                return new(Risk.Reversible, $"\"{words}\"", stop => computer.Open("https://www.google.com/search?q=" + Uri.EscapeDataString(words), stop)
-                    ? $"I searched the web for \"{words}\" in your browser." : $"I sent \"{words}\" to your browser. Its window may be behind the others.");
+                var (start, where) = Get("site")?.ToLowerInvariant() switch
+                {
+                    null or "google" => ("https://www.google.com/search?q=", "the web"),
+                    "youtube" => ("https://www.youtube.com/results?search_query=", "YouTube"),
+                    _ => throw new AssistantException("I can only search the web and YouTube."),
+                };
+                return new(Risk.Reversible, $"{where}: \"{words}\"", stop => computer.Open(start + Uri.EscapeDataString(words), stop)
+                    ? $"I searched {where} for \"{words}\" in your browser.{(where == "YouTube" ? " Please click the video you want, I can't play it myself." : "")}" : $"I sent \"{words}\" to your browser. Its window may be behind the others.");
             }
             case "open_website":
             {

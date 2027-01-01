@@ -36,8 +36,14 @@ public static class Requests
         if (text.Contains('\n')) return null;
 
         // The web. An address is opened, also when the user says "search for".
-        if (Match(text, $@"^(open|launch|visit|go to|browse to|show me|search( for)?|look up|google) (the (web)?site )?(?<x>{Site})$") is { } site) return new("open_website", ("address", site["x"]));
-        if (Match(text, @"^(google|(search|look)( on)? (the web|the internet|online|google) for|look up|(search|find|look)( for)? (?=.+ (online|on google|on the web|on the internet)$)) ?(?<x>.+?)( online| on google| on the web| on the internet)?$") is { } web)
+        if (Match(text, $@"^(open|launch|visit|go to|browse to|show me|search( for)?|(look|search) up|google) (the (web)?site )?(?<x>{Site}|youtube)$") is { } site)
+            return new("open_website", ("address", site["x"].Equals("youtube", StringComparison.OrdinalIgnoreCase) ? "youtube.com" : site["x"]));
+        // Playing is out of reach, but the search page is one click away from it.
+        string asked = Regex.Replace(text, @",? (and|then|and then) (play|watch|open|start|click)( on)? (it|that|the (first )?(one|video|song|result))$", "", Loose);
+        if ((Match(asked, @"^(search( for| up)?|look( for| up)?|find|play|watch|show me) (?<x>.+) (in|on) youtube(\.com)?$") ?? Match(asked, @"^((open|go to|visit) youtube(\.com)?,? (and |then )*)?(search|look)( on| in)? youtube(\.com)? for (?<x>.+)$")
+            ?? Match(asked, @"^(open|go to|visit) youtube(\.com)?,? (and |then )*(search( for| up)?|look( for| up)|find|play|watch) (?<x>.+)$")) is { } video)
+            return new("search_web", ("words", Bare(video["x"])), ("site", "youtube"));
+        if (Match(text, @"^(google|(search|look)( on)? (the web|the internet|online|google) for|(look|search) up|(search|find|look)( for)? (?=.+ (online|on google|on the web|on the internet)$)) ?(?<x>.+?)( online| on google| on the web| on the internet)?$") is { } web)
             return new("search_web", ("words", web["x"]));
 
         // "An image" is any image, but only in a place: there are thousands elsewhere.

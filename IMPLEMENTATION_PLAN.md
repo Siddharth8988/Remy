@@ -211,7 +211,7 @@ The user then confirmed the Release app: an honest answer about the screen, a lo
 
 ## M7: Tools and permissions
 
-**Status: built (2026-12-31).** The user's own check with the Release app is still to come.
+**Status: built (2026-12-31).** The user has created and deleted a file with the Release app, in a folder of their own; the action log shows both.
 
 Open apps, files and folders; switch window; search files and the web; create, rename, move, edit and recycle files with confirmation; action log.
 
@@ -235,9 +235,11 @@ Open apps, files and folders; switch window; search files and the web; create, r
 
 **The log** is `%LOCALAPPDATA%\Remy\actions.log`, opened with "Action log..." in the tray menu. It has the time, action, level, full path and result, also of what was refused, for the last 1,000 actions. It never has file contents.
 
+**YouTube, from the user's action log (2027-01-01):** "search for Golden brown in YouTube", also after "open Chrome and", opens YouTube's own search page; "search up ..." searches the web. Before, Remy looked for an app with that whole sentence as its name. It cannot start a video and says so.
+
 **Taskbar icons, on request (2027-01-01):** Remy now lies down on its stomach beside an icon picked by chance, rests a moment, reaches over the edge with one arm, pats the icon three times and gets up, in about five seconds. Before, it stood on all fours with one arm stretched like a stick. Not yet seen on the real taskbar, only in a drawing of one.
 
-**Results:** 481 automated checks pass, 285 of them new, with a pretend Windows and temporary folders. They cover every level 3 and 4 action with no, no answer, a late answer and a stop; 32 bad requests; 12 bad web addresses; 40 path tricks, each through six actions; time limits; and one real trip to the Recycle Bin. Breaking the approval step on purpose made the tests fail.
+**Results:** 494 automated checks pass, 298 of them new, with a pretend Windows and temporary folders. They cover every level 3 and 4 action with no, no answer, a late answer and a stop; 32 bad requests; 12 bad web addresses; 40 path tricks, each through six actions; time limits; and one real trip to the Recycle Bin. Breaking the approval step on purpose made the tests fail.
 
 `--live-tools` uses real windows. On this PC it opened Antigravity IDE and Chrome, brought Chrome to the front, found a file on E: in 0.1 s, and declined a deletion without any change. `--live-chat` now also checks the approval card with real keys, and that Remy stays at 60 updates per second while a tool is slow. The other live suites pass, except the two below that were not run.
 
@@ -247,7 +249,7 @@ Open apps, files and folders; switch window; search files and the web; create, r
 
 **Also fixed:** near the border between two monitors with different scaling, Remy's bubble took the keyboard away from the chat. This was already so in M6. The first version of this fix made Remy ignore the mouse, so the user could not pick it up (2027-01-01). Clicks are now let through: 40 of 40 drags with a real mouse worked, also from another app. `--live` now picks Remy up, lets go and clicks it with the real mouse, which no test did before.
 
-**Not tested:** opening a website in the real browser; VS Code, because it is not installed here; the settings and the log with Remy started from the user's own terminal; the "Add folder..." window; a screen reader on the approval; a file too large for the Recycle Bin. `--live-ollama` and `--live-alone` were not repeated.
+**Not tested:** opening a website in the real browser; VS Code, because it is not installed here; the chosen folders after a restart of Remy; the "Add folder..." window; a screen reader on the approval; a file too large for the Recycle Bin. `--live-ollama` and `--live-alone` were not repeated.
 
 ## M8: Screen understanding
 

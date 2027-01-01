@@ -89,6 +89,7 @@ static class ToolTests
             {
                 (new("open", ("name", "chrome")), @"shell:AppsFolder\Chrome"), (new("open", ("name", "VS Code")), @"shell:AppsFolder\Code"), (new("open", ("name", "report")), In("report.pdf")),
                 (new("open", ("name", "Archive")), In("Archive") + "\\"), (new("open", ("name", In("notes.txt").Replace('\\', '/'))), In("notes.txt")), (new("search_web", ("words", "otters & \"fish\" #1")), "https://www.google.com/search?q=otters%20%26%20%22fish%22%20%231"),
+                (new("search_web", ("words", "golden & brown"), ("site", "YouTube")), "https://www.youtube.com/results?search_query=golden%20%26%20brown"),
             })
             {
                 computer.Opened.Clear();
@@ -115,7 +116,7 @@ static class ToolTests
             foreach (var call in new Call[]
             {
                 new("run_shell", ("command", "del *")), new("powershell", ("name", "x")), new("Delete_File", ("file", "notes.txt")), new("", ("name", "chrome")), new("open"), new("open", ("name", " ")), new("open", ("path", "chrome")),
-                new("open", ("name", "chrome"), ("approved", "true")), new("delete_file", ("file", "notes.txt"), ("risk", "1")), new("open", ("name", "chrome"), ("kind", "admin")), new("open", ("name", new string('x', 300))),
+                new("open", ("name", "chrome"), ("approved", "true")), new("delete_file", ("file", "notes.txt"), ("risk", "1")), new("open", ("name", "chrome"), ("kind", "admin")), new("search_web", ("words", "x"), ("site", "evil.com")), new("open", ("name", new string('x', 300))),
                 new("move_file", ("file", "notes.txt")), new("delete_file", ("file", "*")), new("delete_file", ("file", "*.txt")), new("delete_file", ("file", "all files")), new("delete_file", ("file", "2")), new("delete_file", ("file", "it")),
                 new("create_file", ("file", "run.bat")), new("create_file", ("file", "a.lnk")), new("replace_in_file", ("file", "notes.txt"), ("old", "not in there"), ("new", "x")), new("add_to_file", ("file", "photo.bin"), ("text", "x")),
                 new("replace_in_file", ("file", "report.pdf"), ("old", "P"), ("new", "D"), ("all", "yes")),
@@ -365,6 +366,7 @@ static class ToolTests
         check("an app and a website in one go", await Say("open Chrome and search for youtube.com") == "I opened Google Chrome.\nI opened youtube.com in your default browser.");
         check("an order that the model only talks around gets a hint", await Say("open the thing I had yesterday, the blue one", FakeOllama.Words("I am Remy! Which app do you want me to open first?")) is var hint && hint.Contains("did not do anything") && !hint.Contains("I am Remy"));
         check("but a question keeps its answer", await Say("Is it safe to delete old files?", FakeOllama.Words("Usually, yes.")) == "Usually, yes.");
+        check("an app and a YouTube search in one go", await Say("open chrome and search for Golden brown in youtube") == "I opened Google Chrome.\nI searched YouTube for \"Golden brown\" in your browser. Please click the video you want, I can't play it myself." && computer.Opened[^1].EndsWith("search_query=Golden%20brown"));
         check("a forgotten second half is mentioned", (await Say("I want chrome open and word too", Wants("open", new { name = "chrome" }))).EndsWith("tell me the rest again."));
         check("a new file may have a name from the model, because the user sees it first", (await Say("write a file about my dentist", Wants("create_file", new { file = @"C:\Windows\dentist.txt", text = "Friday" }))).Contains("I created dentist.txt") && questions == 1 && File.ReadAllText(Path.Combine(chosen, "dentist.txt")) == "Friday");
         check("a request that makes no sense gets a hint", (await Say("write a file about otters")).Contains("did not do anything"));
@@ -392,6 +394,8 @@ static class ToolTests
             ("create a file called ideas.txt in E:\\Projects", "create_file: ideas.txt | folder=E:\\Projects"), ("make a file called shopping.txt with eggs and bread", "create_file: shopping.txt | text=eggs and bread"),
             ("and go to google.com", "open_website: address=google.com"), ("Okay, now open Chrome", "open: Chrome"), ("and then delete notes.txt please", "delete_file: notes.txt"), ("search for youtube.com", "open_website: address=youtube.com"), ("open youtube.com", "open_website: address=youtube.com"), ("go to https://github.com/a?b=1", "open_website: address=https://github.com/a?b=1"), ("open notes.md", "open: notes.md"),
             ("open an image from Art folder from K3 folder in D drive", "open: image | place=Art folder from K3 folder in D drive"), ("open the report in my K3 folder", "open: report | place=my K3 folder"), ("open the Art folder in drive D", "open: Art | kind=folder | place=drive D"), ("find images on D:", "search_files: images | place=D:"), ("open notes.txt in documents", "open: notes.txt | place=documents"),
+            ("search for Golden brown in youtube", "search_web: Golden brown | site=youtube"), ("play rock and roll on YouTube", "search_web: rock and roll | site=youtube"), ("search youtube for otters", "search_web: otters | site=youtube"), ("open youtube and search for golden brown", "search_web: golden brown | site=youtube"),
+            ("go to youtube.com and search for golden brown and play it", "search_web: golden brown | site=youtube"), ("search for golden brown in youtube.com", "search_web: golden brown | site=youtube"), ("open youtube, then play golden brown", "search_web: golden brown | site=youtube"), ("search up youtube", "open_website: address=youtube.com"), ("open youtube", "open_website: address=youtube.com"), ("search up golden brown", "search_web: golden brown"),
             // For the model, or just chat.
             ("open Chrome and Notepad", ""), ("open a bank account", ""), ("open up about your feelings", ""), ("open files", ""), ("start over", ""), ("find a recipe for soup", ""), ("where is Paris?", ""), ("delete the last line in notes.txt", ""), ("remove the milk from my list", ""), ("rename a to b to c", ""),
             ("add a poem to notes.txt", ""), ("make a file poem.txt with a poem about rain", ""), ("move on to the next topic", ""), ("switch to Chrome and close Word", ""), ("What is an open question?", ""), ("How do I delete a file?", ""), ("hello", ""), ("", ""),
