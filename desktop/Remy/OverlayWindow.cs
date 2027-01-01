@@ -14,6 +14,11 @@ namespace Remy;
 public abstract class OverlayWindow : Window
 {
     IntPtr _handle;
+    // WPF activates a window when it reaches a monitor with other scaling, which would take the keyboard from
+    // the chat. Windows asks this first, for windows of Remy's own thread only. The data starts with whether a click
+    // is the reason; refusing that would swallow the click, and Remy could not be picked up.
+    static readonly HashSet<IntPtr> NeverActive = [];
+    static readonly HookProc Refuse = (code, window, data) => code == AboutToActivate && NeverActive.Contains(window) && Marshal.ReadInt32(data) == 0 ? 1 : CallNextHookEx(0, code, window, data);
 
     protected OverlayWindow()
     {
@@ -36,6 +41,8 @@ public abstract class OverlayWindow : Window
         nint style = GetWindowLongPtr(_handle, ExStyle) | NoActivate | ToolWindow;
         if (IgnoresMouse) style |= PassThrough;
         SetWindowLongPtr(_handle, ExStyle, style);
+        if (NeverActive.Count == 0) SetWindowsHookEx(ActivationHook, Refuse, 0, GetCurrentThreadId());
+        NeverActive.Add(_handle);
     }
 
     public Rectangle Bounds => BoundsOf(_handle);
@@ -54,13 +61,18 @@ public abstract class OverlayWindow : Window
     public void PutOnTop() => SetWindowPos(_handle, AlwaysOnTop, 0, 0, 0, 0, NoSize | NoMove | NoActivatePos);
 
     static readonly IntPtr AlwaysOnTop = -1;
-    const int ExStyle = -20;
+    const int ExStyle = -20, ActivationHook = 5, AboutToActivate = 5;
     const int NoActivate = 0x08000000, ToolWindow = 0x80, PassThrough = 0x20;
     const uint NoSize = 0x1, NoMove = 0x2, NoZOrder = 0x4, NoActivatePos = 0x10;
 
     [StructLayout(LayoutKind.Sequential)]
     struct NativeRect { public int Left, Top, Right, Bottom; }
 
+    delegate nint HookProc(int code, IntPtr window, nint data);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowsHookExW")] static extern IntPtr SetWindowsHookEx(int what, HookProc callback, IntPtr module, uint thread);
+    [DllImport("user32.dll")] static extern nint CallNextHookEx(IntPtr hook, int code, IntPtr window, nint data);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern nint GetWindowLongPtr(IntPtr window, int index);

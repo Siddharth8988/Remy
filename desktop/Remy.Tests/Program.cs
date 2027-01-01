@@ -1,5 +1,5 @@
 // Run with: dotnet run --project desktop/Remy.Tests
-// Add "-- --live" to also check hiding on the real desktop (10 seconds), "-- --live-screens [folder]" for
+// Add "-- --live" to also check hiding and picking Remy up with the real mouse (30 seconds), "-- --live-screens [folder]" for
 // a second monitor and getting off buttons (45 seconds), "-- --live-play [folder]" for
 // watching, chasing and carrying (about a minute), "-- --live-moods [folder]" for looking at a working
 // window, sitting on the taskbar and the pebble (about 45 seconds), "-- --live-alone" to
@@ -773,6 +773,27 @@ if (args is ["--live"])
             pet.Start([new(Pose.Jump, pet.Body.X, pet.Body.Y)], pet.Body.Ground);
             var hop = await Watch(1500);
             Check($"live: a hop goes up {before.Top - hop.Min(h => h.Top)} px and comes back", hop.Min(h => h.Top) < before.Top - 10 && pet.Pet.X == before.X && Math.Abs(pet.Body.Y - (before.Bottom)) < 60);
+            // A real mouse, because Windows decides whether a click arrives at all.
+            var old = System.Windows.Forms.Cursor.Position;
+            var from = pet.Pet;
+            var hand = new Point(from.X + from.Width / 2, from.Y + from.Height * 6 / 10);
+            System.Windows.Forms.Cursor.Position = hand;
+            await Task.Delay(200);
+            Native.Mouse(0x2);
+            await Task.Delay(100);
+            for (int i = 1; i <= 10; i++) { System.Windows.Forms.Cursor.Position = new Point(hand.X - i * 12, hand.Y - i * 30); await Task.Delay(16); }
+            await Task.Delay(300);
+            Check($"live: the mouse picks Remy up ({pet.Showing})", pet.Showing is Pose.Hold or Pose.Scruff && pet.Pet.Y < from.Y - 60 && pet.Pet.X < from.X - 60);
+            Native.Mouse(0x4);
+            await Task.Delay(2500);
+            Check("live: let go, it falls back down", pet.Showing is not (Pose.Hold or Pose.Scruff) && Math.Abs(pet.Body.Y - from.Bottom) < 60);
+            var at = pet.Pet;
+            System.Windows.Forms.Cursor.Position = new Point(at.X + at.Width / 2, at.Y + at.Height * 6 / 10);
+            await Task.Delay(300);
+            Native.Mouse(0x2);
+            Native.Mouse(0x4);
+            Check("live: a click makes it giggle", (await Watch(800)).Any(s => s.Pose == Pose.Giggle));
+            System.Windows.Forms.Cursor.Position = old;
             pet.Close();
             Check("live: closing leaves no window behind", app.Windows.Count == 0);
             app.Shutdown();
@@ -1510,6 +1531,9 @@ static class Native
     [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "mouse_event")] static extern void MouseEvent(uint what, int x, int y, uint data, UIntPtr extra);
+    /// <summary>2 presses the left button where the cursor is, 4 lets go.</summary>
+    public static void Mouse(uint what) => MouseEvent(what, 0, 0, 0, 0);
     /// <summary>Presses these keys together, then releases them.</summary>
     public static void Press(params byte[] keys)
     {

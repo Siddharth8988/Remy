@@ -235,6 +235,8 @@ Open apps, files and folders; switch window; search files and the web; create, r
 
 **The model:** with the real one, about 30 sample requests led to no unapproved or false action. It is still weak: it often answers instead of acting, or searches where it should edit. Remy never shows its words around an action, and corrects it when it claims one.
 
+**Also fixed:** near the border between two monitors with different scaling, Remy's bubble took the keyboard away from the chat. This was already so in M6. The first version of this fix made Remy ignore the mouse, so the user could not pick it up (2027-01-01). Clicks are now let through: 40 of 40 drags with a real mouse worked, also from another app. `--live` now picks Remy up, lets go and clicks it with the real mouse, which no test did before.
+
 **Not tested:** VS Code, because it is not installed here; the settings and the log with Remy started from the user's own terminal; the "Add folder..." window; a screen reader on the approval; a file too large for the Recycle Bin. `--live-ollama` and `--live-alone` were not repeated.
 
 ## M8: Screen understanding
