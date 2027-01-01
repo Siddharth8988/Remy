@@ -404,7 +404,7 @@ public sealed class PetWindow : OverlayWindow
         var pet = Pet;
         // A slightly shaky click is still a click.
         if (Math.Abs(cursor.X - _grabX - pet.X) > ClickSlack || Math.Abs(cursor.Y - _grabY - pet.Y) > ClickSlack)
-            PickUp(Random.Shared.Next(2) == 0 ? Pose.Hold : Pose.Scruff);
+            PickUp(Random.Shared.Next(5) < 3 ? Pose.Scruff : Pose.Hold);
     }
 
     bool IsHeld => IsMouseCaptured || _dragged;
