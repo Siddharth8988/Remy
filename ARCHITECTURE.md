@@ -170,7 +170,7 @@ The model can only ask for a named tool with typed arguments. There is no shell 
 | Level | Examples | Rule |
 |---|---|---|
 | 1. Read-only | Search files, read the active window title | Runs |
-| 2. Reversible | Open an app, file or folder; switch window; browser search | Runs if the target is valid |
+| 2. Reversible | Open an app, file or folder; switch window; browser search; open a website by its address | Runs if the target is valid |
 | 3. Persistent | Create, rename, move or edit a file | Shows the exact action and asks |
 | 4. Destructive | Delete (Recycle Bin only) | Always asks, every time |
 

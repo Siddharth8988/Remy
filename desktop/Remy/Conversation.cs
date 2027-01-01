@@ -15,6 +15,7 @@ public sealed class Conversation(Ollama ollama, Memory memory, Tools tools, Tool
     const string Abilities = """
         We can chat, and on this PC I can:
         - open apps, files and folders, and switch windows: "open Chrome", "switch to Word"
+        - open websites in your default browser: "open youtube.com"
         - find files and search the web: "find budget.xlsx on E:", "search the web for otters"
         - create, rename, move, edit and delete files: "rename a.txt to b.txt". I ask you first, and only in the folders you chose in Settings.
         I also keep facts: "remember that I like tea".
@@ -53,7 +54,13 @@ public sealed class Conversation(Ollama ollama, Memory memory, Tools tools, Tool
                     if (tools.IsWaiting) return;
                 }
             }
-            Call[] clear = tools.Answer(question) is { } picked ? [picked] : Requests.ReadAll(question);
+            var picked = tools.Answer(question);
+            if (picked is null && Requests.InsideApp(question) is { } cannot)
+            {
+                Hear(cannot);
+                return;
+            }
+            Call[] clear = picked is not null ? [picked] : Requests.ReadAll(question);
             if (clear.Length > 0)
             {
                 await Act(clear, null);

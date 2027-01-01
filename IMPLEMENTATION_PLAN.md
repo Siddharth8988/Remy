@@ -229,15 +229,17 @@ Open apps, files and folders; switch window; search files and the web; create, r
 
 **The log** is `%LOCALAPPDATA%\Remy\actions.log`, opened with "Action log..." in the tray menu. It has the time, action, level, full path and result, also of what was refused, for the last 1,000 actions. It never has file contents.
 
-**Results:** 437 automated checks pass, 241 of them new, with a pretend Windows and temporary folders. They cover every level 3 and 4 action with no, no answer, a late answer and a stop; 32 bad requests; 40 path tricks, each through six actions; time limits; and one real trip to the Recycle Bin. Breaking the approval step on purpose made the tests fail.
+**Results:** 462 automated checks pass, 266 of them new, with a pretend Windows and temporary folders. They cover every level 3 and 4 action with no, no answer, a late answer and a stop; 32 bad requests; 12 bad web addresses; 40 path tricks, each through six actions; time limits; and one real trip to the Recycle Bin. Breaking the approval step on purpose made the tests fail.
 
 `--live-tools` uses real windows. On this PC it opened Antigravity IDE and Chrome, brought Chrome to the front, found a file on E: in 0.1 s, and declined a deletion without any change. `--live-chat` now also checks the approval card with real keys, and that Remy stays at 60 updates per second while a tool is slow. The other live suites pass, except the two below that were not run.
 
 **The model:** with the real one, about 30 sample requests led to no unapproved or false action. It is still weak: it often answers instead of acting, or searches where it should edit. Remy never shows its words around an action, and corrects it when it claims one.
 
+**Added after the user's first try (2027-01-01):** "open youtube.com" and "search for youtube.com" open the website in the default browser. Before, Remy looked for a file with that name. Asked to do something inside an app, such as choosing a browser profile or guest mode, Remy now says that it can't, instead of letting the model talk around it.
+
 **Also fixed:** near the border between two monitors with different scaling, Remy's bubble took the keyboard away from the chat. This was already so in M6. The first version of this fix made Remy ignore the mouse, so the user could not pick it up (2027-01-01). Clicks are now let through: 40 of 40 drags with a real mouse worked, also from another app. `--live` now picks Remy up, lets go and clicks it with the real mouse, which no test did before.
 
-**Not tested:** VS Code, because it is not installed here; the settings and the log with Remy started from the user's own terminal; the "Add folder..." window; a screen reader on the approval; a file too large for the Recycle Bin. `--live-ollama` and `--live-alone` were not repeated.
+**Not tested:** opening a website in the real browser; VS Code, because it is not installed here; the settings and the log with Remy started from the user's own terminal; the "Add folder..." window; a screen reader on the approval; a file too large for the Recycle Bin. `--live-ollama` and `--live-alone` were not repeated.
 
 ## M8: Screen understanding
 

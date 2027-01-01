@@ -50,6 +50,7 @@ public sealed class Tools(Computer computer, Func<IReadOnlyList<string>> folders
         new("switch_window", "Switch window", "Bring an app that is already open to the front.", new Arg("name", "App or window title")),
         new("search_files", "Search files", "Only when the user asks where a file is or wants a list of files.", new("words", "Words from the file name"), new("place", "Drive or folder, if the user named one", true)),
         new("search_web", "Search web", "Search the internet in the user's browser.", new Arg("words", "What to search for")),
+        new("open_website", "Open website", "Open a website whose address the user gave.", new Arg("address", "Its address, such as youtube.com", Max: 2000)),
         new("create_file", "Create file", "Create a new text file.", new("file", "File name"), new("folder", "Folder, if the user named one", true), new("text", "What to write in it", true, 4000)),
         new("rename_file", "Rename file", "Give a file a new name.", new("file", "File name now"), new("new_name", "New file name")),
         new("move_file", "Move file", "Move or put a file into another folder.", new("file", "File name"), new("folder", "Folder to move it to")),
@@ -180,7 +181,7 @@ public sealed class Tools(Computer computer, Func<IReadOnlyList<string>> folders
     static Call Ground(Call call, string asked)
     {
         var args = new Dictionary<string, string>(call.Args);
-        foreach (var name in args.Keys.Where(k => k is "name" or "file" or "folder" or "place" or "new_name").ToArray())
+        foreach (var name in args.Keys.Where(k => k is "name" or "file" or "folder" or "place" or "new_name" or "address").ToArray())
         {
             string value = args[name].Trim(), last = value.TrimEnd('\\', '/').Split('\\', '/')[^1];
             bool IsSaid(string words) => words != "" && Regex.IsMatch(asked, $@"(?<!\w){Regex.Escape(words)}(?!\w)", RegexOptions.IgnoreCase);
@@ -227,7 +228,7 @@ public sealed class Tools(Computer computer, Func<IReadOnlyList<string>> folders
                 var files = Search(name, computer.Drives, stop).Where(f => kind != "folder" || f.IsFolder).Where(f => kind != "file" || !f.IsFolder).Select(f => f.Path).ToList();
                 return files.Count switch
                 {
-                    0 => throw new AssistantException($"I could not find {(kind == "" ? "an app, file or folder" : $"a {kind}")} called \"{name}\"."),
+                    0 => throw new AssistantException($"I could not find {(kind == "" ? "an app, file or folder" : $"a {kind}")} called \"{name}\".{(kind == "" && !name.Contains(' ') && !name.Contains('.') ? $" For a website, say \"open {name}.com\"." : "")}"),
                     1 => Open(files[0]),
                     _ => Which("name", $"I found {files.Count} like that. Which one?", files),
                 };
@@ -261,6 +262,16 @@ public sealed class Tools(Computer computer, Func<IReadOnlyList<string>> folders
                 string words = Get("words")!;
                 return new(Risk.Reversible, $"\"{words}\"", stop => computer.Open("https://www.google.com/search?q=" + Uri.EscapeDataString(words), stop)
                     ? $"I searched the web for \"{words}\" in your browser." : $"I sent \"{words}\" to your browser. Its window may be behind the others.");
+            }
+            case "open_website":
+            {
+                string address = Get("address")!;
+                // Only ordinary websites: no other kinds of links, names hidden in front of an @, or addresses on this network.
+                if (!Uri.TryCreate(address.Contains("://") ? address : "https://" + address, UriKind.Absolute, out var site) || site.Scheme is not ("https" or "http")
+                    || site.UserInfo != "" || site.HostNameType != UriHostNameType.Dns || !site.Host.Contains('.') || address.Any(c => char.IsWhiteSpace(c) || c == '\\'))
+                    throw new AssistantException($"\"{address}\" is not a website address I can open.");
+                return new(Risk.Reversible, site.AbsoluteUri, stop => computer.Open(site.AbsoluteUri, stop)
+                    ? $"I opened {site.Host} in your default browser." : $"I sent {site.Host} to your default browser. Its window may be behind the others.");
             }
             case "create_file":
             {

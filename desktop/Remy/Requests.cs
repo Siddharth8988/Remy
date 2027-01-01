@@ -8,11 +8,13 @@ public static class Requests
     const RegexOptions Loose = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
     // An ending such as ".txt".
     const string Ending = @"\.[A-Za-z]\w{0,9}";
+    // Only common endings, because "notes.md" is a file and not a website in Moldova.
+    const string Site = @"(https?://\S+|www\.\S+|([a-z0-9-]+\.)+(com|org|net|edu|gov|io|in|co|ai|dev|app|tv|me|uk)([/?#]\S*)?)";
 
     /// <summary>The tool calls that this text clearly asks for. More than one only for "open X and Y".</summary>
     public static Call[] ReadAll(string text) =>
         Read(text) is { } one ? [one]
-        : Match(text, @"^(?<start>.*?\b(open|launch|start) )(?<x>[^,]+?) and (also )?((open|launch|start) )?(?<y>[^,]+)$") is { } two && Read(two["start"] + two["x"]) is { } first && Read(two["start"] + two["y"]) is { } second ? [first, second] : [];
+        : Match(text, @"^(?<start>.*?\b(open|launch|start) )(?<x>[^,]+?) and (also )?((open|launch|start) )?(?<y>[^,]+)$") is { } two && Read(two["start"] + two["x"]) is { } first && (Read(two["y"]) ?? Read(two["start"] + two["y"])) is { } second ? [first, second] : [];
 
     /// <summary>The tool call that this text clearly asks for, or null.</summary>
     public static Call? Read(string text)
@@ -21,7 +23,8 @@ public static class Requests
         text = Regex.Replace(text, @"([\s,]+please)?[\s.!?]*$", "", Loose);
         if (text.Contains('\n')) return null;
 
-        // The web
+        // The web. An address is opened, also when the user says "search for".
+        if (Match(text, $@"^(open|launch|visit|go to|browse to|show me|search( for)?|look up|google) (the (web)?site )?(?<x>{Site})$") is { } site) return new("open_website", ("address", site["x"]));
         if (Match(text, @"^(google|(search|look)( on)? (the web|the internet|online|google) for|look up|(search|find|look)( for)? (?=.+ (online|on google|on the web|on the internet)$)) ?(?<x>.+?)( online| on google| on the web| on the internet)?$") is { } web)
             return new("search_web", ("words", web["x"]));
 
@@ -86,6 +89,15 @@ public static class Requests
 
     /// <summary>The model promises more than it can do, so this question gets a fixed answer.</summary>
     public static bool IsAboutAbilities(string text) => Regex.IsMatch(text.Trim(), @"^(help|what (all )?(can|do) you do|what are you able to do|how can you help( me)?)( for me)?[\s?.!]*$", Loose);
+
+    /// <summary>The answer to a request to do something inside an app, which Remy can't, or null. The model would only talk around it.</summary>
+    public static string? InsideApp(string text)
+    {
+        if (Regex.IsMatch(text.Trim(), @"^(how|why|who|what|tell me|explain)\b", Loose)
+            || !Regex.IsMatch(text, $@"^((now|then|and|next|please)[\s,]+)*(click|scroll|tap|press|log in|sign in)\b|\b(guest|incognito|private) (mode|window|tab)\b|\b(select|choose|pick|use|switch to)\b.*\bprofile\b(?!\.\w)|{Site} (in|on|with|using) \w+", Loose)) return null;
+        string example = Match(text, $@"(?<x>{Site})") is { } site ? site["x"].TrimEnd('.', ',', '?', '!') : "youtube.com";
+        return $"I can't do things inside an app yet, such as clicking, or choosing a profile, guest mode or which browser to use. I can open a website in your default browser: say \"open {example}\".";
+    }
 
     /// <summary>Whether the model should get the tools, which makes it slow. Questions about how or why are just chat.</summary>
     public static bool MayBeAction(string text) => !Regex.IsMatch(text.Trim(), @"^(how|why|who|what is|what's|what are|what does|tell me|explain|(write|find)( me)? (a|an|some) (?!.*(\bfile|\bfolder|\bpdf|\w\.\w)))\b", Loose)

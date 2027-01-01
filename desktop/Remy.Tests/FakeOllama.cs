@@ -45,13 +45,20 @@ sealed class FakeOllama : IDisposable
         var stream = client.GetStream();
         var request = new MemoryStream();
         var buffer = new byte[65536];
-        // The app sends its JSON in one chunk or with a length; either way it is complete once it parses.
+        // The app sends its JSON in chunks or with a length; either way it is complete once it parses. The end of
+        // the chunks must be read too, or hanging up looks like a lost connection.
         while (true)
         {
             int read = await stream.ReadAsync(buffer);
             if (read == 0) return;
             request.Write(buffer, 0, read);
             string text = Encoding.UTF8.GetString(request.ToArray());
+            if (text.Contains("Transfer-Encoding: chunked"))
+            {
+                if (!text.EndsWith("\r\n0\r\n\r\n")) continue;
+                // JSON has no line breaks of its own here, so these are the sizes between the chunks.
+                text = System.Text.RegularExpressions.Regex.Replace(text, @"\r\n[0-9A-Fa-f]+\r\n", "");
+            }
             int from = text.IndexOf('{'), to = text.LastIndexOf('}');
             if (from < 0 || to < from) continue;
             try { Asked = JsonDocument.Parse(text[from..(to + 1)]).RootElement; break; }

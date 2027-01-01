@@ -95,6 +95,14 @@ static class ToolTests
                 var (words, failed) = await Do(call, No);
                 check($"{call.Tool} {call.Args.First().Value} runs without asking: {words}", !failed && asked.Count == 0 && computer.Opened is [var target] && target == opened && LastLine().Contains("level 2"));
             }
+            foreach (var (address, target) in new[] { ("youtube.com", "https://youtube.com/"), ("https://www.example.org/a?b=c d".Replace(" ", "%20"), "https://www.example.org/a?b=c%20d") })
+            {
+                computer.Opened.Clear();
+                check($"the website {address} opens without asking", !(await Do(new("open_website", ("address", address)), No)).Failed && asked.Count == 0 && computer.Opened is [var went] && went == target && LastLine().Contains("level 2"));
+            }
+            computer.Opened.Clear();
+            foreach (var address in new[] { "file:///C:/Windows/win.ini", "javascript:alert(1)", "ms-settings:display", "https://google.com@evil.com", "http://localhost/x", "192.168.1.1", "http://[::1]/", @"\\server\share", "youtube.com --guest", "C:\\Windows", "tool", "ftp://example.com" })
+                check($"the address {address} is refused", (await Do(new("open_website", ("address", address)), Yes)).Failed && computer.Opened.Count == 0);
             check("switching goes to the right window", await Do(new("switch_window", ("name", "chrome")), No) is (_, false) && asked.Count == 0 && computer.Focused is [1]);
             computer.Works = false;
             check("a refusal by Windows is said, not hidden", (await Do(new("switch_window", ("name", "chrome")), No)).Words.Contains("did not let me") && (await Do(new("open", ("name", "word")), No)).Words.Contains("no new window yet"));
@@ -313,7 +321,7 @@ static class ToolTests
         static string Wants(string tool, object args) => JsonSerializer.Serialize(new { message = new { role = "assistant", content = "", tool_calls = new[] { new { function = new { name = tool, arguments = args } } } }, done = false });
 
         check("a clear request does not need the model", await Say("Open Chrome, please") == "I opened Google Chrome." && requests == 0 && computer.Opened.Count == 1);
-        check("the model gets the tools for the rest", (await Say("could you bring up chrome for me", Wants("open", new { name = "Chrome" }))).Contains("I opened Google Chrome") && requests == 1 && server.Asked.GetProperty("tools").GetArrayLength() == 10);
+        check("the model gets the tools for the rest", (await Say("could you bring up chrome for me", Wants("open", new { name = "Chrome" }))).Contains("I opened Google Chrome") && requests == 1 && server.Asked.GetProperty("tools").GetArrayLength() == 11);
         check("but not for ordinary chat", await Say("What is the capital of France?", FakeOllama.Words("Paris.")) == "Paris." && server.Asked.GetProperty("tools").ValueKind == JsonValueKind.Null);
         check("the model's own words around an action are not shown", !(await Say("I would like to open chrome", FakeOllama.Words("I deleted everything!"), Wants("open", new { name = "Chrome" }))).Contains("deleted"));
         check("a claim without an action is corrected", await Say("please get my notes.txt file deleted", FakeOllama.Words("Done! I deleted notes.txt.")) is var claim && claim.Contains("did not do anything") && !claim.Contains("Done!"));
@@ -331,6 +339,11 @@ static class ToolTests
         check("\"open X and Y\" does both without the model", await Say("Can you open Chrome and VS Code?") == "I opened Google Chrome.\nI opened Visual Studio Code." && requests == 0);
         check("and one that is missing does not stop the other", await Say("open Paint and Word") is var half && half.Contains("could not find") && half.EndsWith("I opened Word."));
         check("after a question, Remy waits for the answer first", (await Say("open git and Word")).EndsWith("Tell me its number.") && computer.Opened.Count == 0 && await Say("1") == "I opened Git Bash.");
+        foreach (var inside in new[] { "Now,select my work profile and search for youtube.com", "now in guest mode , search for youtube.com", "open youtube.com in brave", "click the first video" })
+            check($"\"{inside}\" is honestly refused, without the model", await Say(inside) is var no && no.StartsWith("I can't do things inside an app") && no.Contains("open youtube.com") && requests == 0 && computer.Opened.Count == 0);
+        check("but how to do it is just a question", await Say("How do I use guest mode?", FakeOllama.Words("Open the menu.")) == "Open the menu.");
+        check("a website that the user did not name is refused", (await Say("bring me some website online", Wants("open_website", new { address = "evil.com" }))).StartsWith("!I am not sure which") && computer.Opened.Count == 0);
+        check("an app and a website in one go", await Say("open Chrome and search for youtube.com") == "I opened Google Chrome.\nI opened youtube.com in your default browser.");
         check("a forgotten second half is mentioned", (await Say("I want chrome open and word too", Wants("open", new { name = "chrome" }))).EndsWith("tell me the rest again."));
         check("a new file may have a name from the model, because the user sees it first", (await Say("write a file about my dentist", Wants("create_file", new { file = @"C:\Windows\dentist.txt", text = "Friday" }))).Contains("I created dentist.txt") && questions == 1 && File.ReadAllText(Path.Combine(chosen, "dentist.txt")) == "Friday");
         check("a request that makes no sense gets a hint", (await Say("write a file about otters")).Contains("did not do anything"));
@@ -356,6 +369,7 @@ static class ToolTests
             ("switch to Chrome", "switch_window: Chrome"), ("switch to the Word window", "switch_window: Word"), ("delete notes.txt", "delete_file: notes.txt"), ("Delete the file old plan.docx.", "delete_file: old plan.docx"), ("remove old.txt", "delete_file: old.txt"), ("delete it", "delete_file: it"),
             ("rename notes.txt to ideas.txt", "rename_file: notes.txt | new_name=ideas.txt"), ("move budget.xlsx to Documents", "move_file: budget.xlsx | folder=Documents"), ("add buy milk to todo.txt", "add_to_file: todo.txt | text=buy milk"), ("put budget.xlsx into the Archive folder", "move_file: budget.xlsx | folder=the Archive folder"), ("Put a line saying buy milk in todo.txt", "add_to_file: todo.txt | text=buy milk"), ("change Monday to Tuesday in plan.md", "replace_in_file: plan.md | old=Monday | new=Tuesday"), ("In plan.md change Monday to Tuesday", "replace_in_file: plan.md | old=Monday | new=Tuesday"),
             ("create a file called ideas.txt in E:\\Projects", "create_file: ideas.txt | folder=E:\\Projects"), ("make a file called shopping.txt with eggs and bread", "create_file: shopping.txt | text=eggs and bread"),
+            ("search for youtube.com", "open_website: address=youtube.com"), ("open youtube.com", "open_website: address=youtube.com"), ("go to https://github.com/a?b=1", "open_website: address=https://github.com/a?b=1"), ("open notes.md", "open: notes.md"),
             // For the model, or just chat.
             ("open Chrome and Notepad", ""), ("open a bank account", ""), ("open up about your feelings", ""), ("open files", ""), ("start over", ""), ("find a recipe for soup", ""), ("where is Paris?", ""), ("delete the last line in notes.txt", ""), ("remove the milk from my list", ""), ("rename a to b to c", ""),
             ("add a poem to notes.txt", ""), ("make a file poem.txt with a poem about rain", ""), ("move on to the next topic", ""), ("switch to Chrome and close Word", ""), ("What is an open question?", ""), ("How do I delete a file?", ""), ("hello", ""), ("", ""),
