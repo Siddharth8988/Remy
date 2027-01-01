@@ -84,7 +84,9 @@ public sealed class Conversation(Ollama ollama, Memory memory, Tools tools, Tool
             if (words == "" && !mayAct) throw new AssistantException("I could not think of an answer. Please ask in another way.");
             // Ollama sends nothing at all when the model writes a request that makes no sense.
             bool isClaim = words == "" || Requests.Claims(words);
-            if (mayAct) Hear(isClaim ? $"{DidNothing} Please say it like \"open Chrome\", \"find budget.xlsx\" or \"delete notes.txt\"." : words);
+            // To an order that it did not understand, it only introduces itself or asks which app to open.
+            if (mayAct && Requests.IsOrder(question)) isClaim = true;
+            if (mayAct) Hear(isClaim ? $"{DidNothing} Please say it like \"open Chrome\", \"open youtube.com\", \"find budget.xlsx\" or \"delete notes.txt\"." : words);
             else if (isClaim) Hear($"\n({DidNothing})");
         }
         finally

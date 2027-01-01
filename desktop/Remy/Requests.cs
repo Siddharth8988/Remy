@@ -15,7 +15,14 @@ public static class Requests
     const string PlaceWords = @"(the |my )?([A-Za-z]:\S*|[A-Za-z]:\\.+|drive [A-Za-z]|desktop|documents|downloads|pictures|photos|music|videos|.+ (folder|drive|in (desktop|documents|downloads|pictures|music|videos)|(in|on|from|inside) ([A-Za-z]:\S*|[A-Za-z]:\\.+)))";
 
     /// <summary>The folder or drive that the user named at the end, or null. The model often forgets it.</summary>
-    public static string? PlaceIn(string text) => Match(Regex.Replace(text, @"([\s,]+please)?[\s.!?]*$", "", Loose), $@"^.*? (in|on|from|inside) (?<place>{PlaceWords})$")?["place"];
+    public static string? PlaceIn(string text) => Match(Core(text), $@"^.*? (in|on|from|inside) (?<place>{PlaceWords})$")?["place"];
+
+    /// <summary>Without the small words around a request, such as "and now" or "please".</summary>
+    static string Core(string text) => Regex.Replace(Regex.Replace(text.Trim(), @"^((hey|hi|ok|okay|remy|and|then|now|also|next|so|just|please|can you|could you|would you|will you)[\s,!:]+)*", "", Loose),
+        @"([\s,]+please)?[\s.!?]*$", "", Loose);
+
+    /// <summary>Whether this tells Remy to do something, rather than asks or tells it something.</summary>
+    public static bool IsOrder(string text) => Regex.IsMatch(Core(text), @"^(open|launch|start|run|go to|visit|find|search|locate|look (for|up)|google|create|make|rename|move|put|copy|edit|change|add|append|replace|delete|remove|erase|trash|switch|bring|show)\b", Loose);
 
     /// <summary>The tool calls that this text clearly asks for. More than one only for "open X and Y".</summary>
     public static Call[] ReadAll(string text) =>
@@ -25,8 +32,7 @@ public static class Requests
     /// <summary>The tool call that this text clearly asks for, or null.</summary>
     public static Call? Read(string text)
     {
-        text = Regex.Replace(text.Trim(), @"^((hey|hi|ok|okay)[\s,]+)?(remy[\s,!:]+)?((please|can you|could you|would you|will you)\s+)*", "", Loose);
-        text = Regex.Replace(text, @"([\s,]+please)?[\s.!?]*$", "", Loose);
+        text = Core(text);
         if (text.Contains('\n')) return null;
 
         // The web. An address is opened, also when the user says "search for".
@@ -107,14 +113,14 @@ public static class Requests
     /// <summary>The answer to a request to do something inside an app, which Remy can't, or null. The model would only talk around it.</summary>
     public static string? InsideApp(string text)
     {
-        if (Regex.IsMatch(text.Trim(), @"^(how|why|who|what|tell me|explain)\b", Loose)
-            || !Regex.IsMatch(text, $@"^((now|then|and|next|please)[\s,]+)*(click|scroll|tap|press|log in|sign in)\b|\b(guest|incognito|private) (mode|window|tab)\b|\b(select|choose|pick|use|switch to)\b.*\bprofile\b(?!\.\w)|{Site} (in|on|with|using) \w+", Loose)) return null;
+        if (Regex.IsMatch(Core(text), @"^(how|why|who|what|tell me|explain)\b", Loose)
+            || !Regex.IsMatch(Core(text), $@"^(click|scroll|tap|press|log in|sign in)\b|\b(guest|incognito|private) (mode|window|tab)\b|\b(select|choose|pick|use|switch to)\b.*\bprofile\b(?!\.\w)|{Site} (in|on|with|using) \w+", Loose)) return null;
         string example = Match(text, $@"(?<x>{Site})") is { } site ? site["x"].TrimEnd('.', ',', '?', '!') : "youtube.com";
         return $"I can't do things inside an app yet, such as clicking, or choosing a profile, guest mode or which browser to use. I can open a website in your default browser: say \"open {example}\".";
     }
 
     /// <summary>Whether the model should get the tools, which makes it slow. Questions about how or why are just chat.</summary>
-    public static bool MayBeAction(string text) => !Regex.IsMatch(text.Trim(), @"^(how|why|who|what is|what's|what are|what does|tell me|explain|(write|find)( me)? (a|an|some) (?!.*(\bfile|\bfolder|\bpdf|\w\.\w)))\b", Loose)
+    public static bool MayBeAction(string text) => !Regex.IsMatch(Core(text), @"^(how|why|who|what is|what's|what are|what does|tell me|explain|(write|find)( me)? (a|an|some) (?!.*(\bfile|\bfolder|\bpdf|\w\.\w)))\b", Loose)
         && Regex.IsMatch(text, $@"\b(open|launch|start|run|find|search|locate|look (for|up|at)|google|create|make|rename|move|put|copy|edit|change|add|append|write|save|replace|delete|remove|erase|trash|rid of|switch|bring|show|files?|folders?|documents?|windows?|browser|internet|online|pdfs?)\b|\w{Ending}\b", Loose);
 
     /// <summary>Whether a reply claims an action on this PC. The model does so without having done anything.</summary>
