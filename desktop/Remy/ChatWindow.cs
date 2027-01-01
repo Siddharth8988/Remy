@@ -21,6 +21,7 @@ public sealed class ChatWindow : Window
     readonly PetWindow _pet;
     readonly Ollama _ollama;
     readonly Memory _memory;
+    readonly Tools _tools;
     readonly Conversation _talk;
     readonly TextBox _history = new()
     {
@@ -36,12 +37,18 @@ public sealed class ChatWindow : Window
     readonly Button _send = Button("Send"), _stop = Button("Stop"), _more = Button("More"), _open = Button("Memory");
     readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
     readonly StackPanel _chatPage, _memoryPage;
+    // The question before Remy changes something.
+    readonly TextBlock _question = new() { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+    readonly TextBlock _details = new() { TextWrapping = TextWrapping.Wrap };
+    readonly Button _yes = Button(""), _no = Button("No");
+    readonly Border _card;
+    TaskCompletionSource<bool>? _approval;
     CancellationTokenSource? _reply;
     bool _loading;
 
-    public ChatWindow(PetWindow pet, Ollama ollama, Memory memory)
+    public ChatWindow(PetWindow pet, Ollama ollama, Memory memory, Tools tools)
     {
-        (_pet, _ollama, _memory, _talk) = (pet, ollama, memory, new Conversation(ollama, memory));
+        (_pet, _ollama, _memory, _tools, _talk) = (pet, ollama, memory, tools, new Conversation(ollama, memory, tools, Approve));
         Title = "Chat with Remy";
         Width = 380;
         SizeToContent = SizeToContent.Height;
@@ -79,7 +86,19 @@ public sealed class ChatWindow : Window
         };
         var bottom = Row(_status, _open, _more);
         bottom.Margin = new Thickness(0, 8, 0, 0);
-        Content = new StackPanel { Margin = new Thickness(12), Children = { _chatPage, _memoryPage, bottom } };
+        _yes.Click += (_, _) => _approval?.TrySetResult(true);
+        _no.Click += (_, _) => _approval?.TrySetResult(false);
+        var answers = Row(new Border(), _no, _yes);
+        answers.Margin = new Thickness(0, 8, 0, 0);
+        _card = new Border
+        {
+            BorderBrush = Brushes.DarkOrange, BorderThickness = new Thickness(1), Padding = new Thickness(10), Margin = new Thickness(0, 0, 0, 10), Visibility = Visibility.Collapsed,
+            Child = new StackPanel
+            {
+                Children = { _question, new ScrollViewer { Content = _details, MaxHeight = 220, Margin = new Thickness(0, 6, 0, 0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, answers },
+            },
+        };
+        Content = new StackPanel { Margin = new Thickness(12), Children = { _card, _chatPage, _memoryPage, bottom } };
 
         // Also notices when Ollama was started in the meantime.
         Activated += (_, _) => GetReady();
@@ -99,12 +118,14 @@ public sealed class ChatWindow : Window
             Place();
         }
         Activate();
-        (_memoryPage.IsVisible ? _facts : _input).Focus();
+        ((UIElement)(_approval is not null ? _no : _memoryPage.IsVisible ? _facts : _input)).Focus();
     }
 
     /// <summary>Stops a reply, and clears what is left of the last one from the bubble.</summary>
     public void CancelReply()
     {
+        // A change to a file takes a moment and is never stopped halfway; its result still has to be shown.
+        if (_tools.IsChanging) return;
         _reply?.Cancel();
         _pet.Talk(null);
     }
@@ -186,8 +207,8 @@ public sealed class ChatWindow : Window
             }
             words += more;
             Write(more);
-            // The bubble has no room for it, or is not there.
-            if (words.Length > BubbleLength || !_pet.IsVisible) Expand(true);
+            // The bubble has no room for it, is not there, or it is a list to pick from.
+            if (words.Length > BubbleLength || words.Contains('\n') || !_pet.IsVisible) Expand(true);
             _pet.Talk(Pose.Speak, Brief(words));
         }
 
@@ -219,6 +240,38 @@ public sealed class ChatWindow : Window
         {
             Tell("Ready");
             _pet.Talk(Pose.Speak, Brief(words), ReadingTime(words));
+        }
+    }
+
+    /// <summary>Shows exactly what will happen and waits for a button. Only that button is a yes: not Enter, not typed words.</summary>
+    async Task<bool> Approve(Deed deed, CancellationToken cancel)
+    {
+        var approval = _approval = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        (_question.Text, _details.Text, _yes.Content) = (deed.Title, deed.Details, deed.Yes);
+        // Screen readers say this when the button gets the focus.
+        foreach (var button in new[] { _yes, _no }) AutomationProperties.SetHelpText(button, $"{deed.Title} {deed.Details}");
+        _yes.IsEnabled = false;
+        _card.Visibility = Visibility.Visible;
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        // So that Enter and Space mean no.
+        _no.Focus();
+        Tell("Waiting for your answer...");
+        _pet.Talk(Pose.Ask, "Shall I? Please look in the chat.");
+        using var stop = cancel.Register(() => approval.TrySetResult(false));
+        try
+        {
+            // A click or key that was meant for something else must not approve.
+            await Task.WhenAny(approval.Task, Task.Delay(700));
+            _yes.IsEnabled = true;
+            return await approval.Task;
+        }
+        finally
+        {
+            _card.Visibility = Visibility.Collapsed;
+            _approval = null;
+            _input.Focus();
+            Tell("Thinking...");
+            _pet.Talk(Pose.Think, "Hmm...");
         }
     }
 

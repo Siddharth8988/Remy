@@ -26,10 +26,10 @@ public sealed record Clip(string File, int[] FrameMs, Pose[] Next, bool CanInter
         // Waking is the only way out of sleep.
         [Pose.Sleep] = new("sleep", Even(6, 350), [Pose.Wake]),
         [Pose.Wake] = new("wake", [700, 500, 600, 1100, 1300, 1200, 500, 500], [Pose.Idle, Pose.Speak], CanInterrupt: false),
-        [Pose.Think] = new("think", Even(6, 220), [Pose.Idle, Pose.Speak, Pose.Confused]),
+        [Pose.Think] = new("think", Even(6, 220), [Pose.Idle, Pose.Speak, Pose.Confused, Pose.Ask]),
         [Pose.Speak] = new("speak", Even(6, 160), [Pose.Idle, Pose.Think, Pose.Wave, Pose.Ask, Pose.Giggle]),
         [Pose.Confused] = new("confused", Even(6, 200), [Pose.Idle, Pose.Speak]),
-        [Pose.Ask] = new("ask", Even(6, 220), [Pose.Idle, Pose.Think, Pose.Speak]),
+        [Pose.Ask] = new("ask", Even(6, 220), [Pose.Idle, Pose.Think, Pose.Speak, Pose.Confused]),
         [Pose.Focus] = new("focus", Even(6, 180), [Pose.Idle, Pose.Giggle]),
         [Pose.Curious] = new("curious", [400, 250, 900, 900, 250, 600], [Pose.Idle, Pose.Giggle]),
         [Pose.Peek] = new("peek", [500, 400, 500, 300, 600, 500], [Pose.Idle, Pose.RunRight, Pose.AllFours]),

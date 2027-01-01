@@ -31,7 +31,9 @@ public sealed class Ollama(string address = "http://127.0.0.1:11434", TimeSpan? 
     public Task Load(CancellationToken cancel) => Chat([], _ => { }, cancel);
 
     /// <summary>Hands over the reply piece by piece. Throws an AssistantException when it fails.</summary>
-    public async Task Chat(IReadOnlyList<Message> messages, Action<string> onWords, CancellationToken cancel)
+    /// <param name="tools">What the model may ask for. It makes every reply about 6 seconds slower.</param>
+    /// <param name="onCall">Gets each request for a tool, unchecked.</param>
+    public async Task Chat(IReadOnlyList<Message> messages, Action<string> onWords, CancellationToken cancel, object? tools = null, Action<JsonElement>? onCall = null)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         limit.CancelAfter(firstWords ?? TimeSpan.FromMinutes(2));
@@ -42,7 +44,7 @@ public sealed class Ollama(string address = "http://127.0.0.1:11434", TimeSpan? 
                 // keep_alive: the model leaves memory after this much idle time.
                 Content = JsonContent.Create(new
                 {
-                    model = Model, messages = messages.Select(m => new { role = m.Role, content = m.Content }), stream = true, think = false,
+                    model = Model, messages = messages.Select(m => new { role = m.Role, content = m.Content }), stream = true, think = false, tools,
                     keep_alive = "5m", options = new { num_ctx = Context, num_predict = LongestReply, temperature = Temperature },
                 }),
             };
@@ -56,7 +58,10 @@ public sealed class Ollama(string address = "http://127.0.0.1:11434", TimeSpan? 
                 var part = JsonDocument.Parse(line).RootElement;
                 if (part.TryGetProperty("error", out var error)) throw new AssistantException($"Ollama reported a problem: {error}");
                 response.EnsureSuccessStatusCode();
-                string words = part.GetProperty("message").GetProperty("content").GetString() ?? "";
+                var message = part.GetProperty("message");
+                if (onCall is not null && message.TryGetProperty("tool_calls", out var calls))
+                    foreach (var call in calls.EnumerateArray()) onCall(call.GetProperty("function"));
+                string words = message.GetProperty("content").GetString() ?? "";
                 if (words != "") onWords(words);
                 if (part.GetProperty("done").GetBoolean()) return;
                 limit.CancelAfter(nextWords ?? TimeSpan.FromSeconds(30));

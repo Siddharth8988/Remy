@@ -1,10 +1,18 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Threading;
 
 namespace Remy;
 
-/// <summary>Lists the app windows on the desktop and says when they change. It reads positions only, never titles or content.</summary>
+/// <param name="App">The name of its program, such as "chrome".</param>
+public sealed record OpenWindow(IntPtr Id, string Title, string App);
+
+/// <summary>
+/// Lists the app windows on the desktop and says when they change. It reads positions only, never content, and
+/// titles only when the user asks to open something or to switch windows.
+/// </summary>
 public sealed class WindowTracker : IDisposable
 {
     readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
@@ -45,12 +53,7 @@ public sealed class WindowTracker : IDisposable
         var found = new List<AppWindow>();
         EnumWindows((window, _) =>
         {
-            if (!IsWindowVisible(window) || IsIconic(window)) return true;
-            // Framed windows only: this leaves out the desktop, taskbar, menus, tooltips and overlays such as Remy.
-            int style = GetWindowLong(window, Style), extra = GetWindowLong(window, ExStyle);
-            if (((style & Caption) != Caption && (style & ThickFrame) == 0) || (extra & (ToolWindow | PassThrough)) != 0) return true;
-            // Cloaked: on another virtual desktop, or a suspended store app.
-            if (DwmGetWindowAttribute(window, IsCloaked, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return true;
+            if (IsIconic(window) || !IsApp(window)) return true;
             if (DwmGetWindowAttribute(window, FrameBounds, out NativeRect r, Marshal.SizeOf<NativeRect>()) != 0) return true;
             if (r.Right > r.Left && r.Bottom > r.Top) found.Add(new(window, Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom)));
             return true;
@@ -58,6 +61,44 @@ public sealed class WindowTracker : IDisposable
         return found;
     }
 
+    static bool IsApp(IntPtr window)
+    {
+        if (!IsWindowVisible(window)) return false;
+        // Framed windows only: this leaves out the desktop, taskbar, menus, tooltips and overlays such as Remy.
+        int style = GetWindowLong(window, Style), extra = GetWindowLong(window, ExStyle);
+        if (((style & Caption) != Caption && (style & ThickFrame) == 0) || (extra & (ToolWindow | PassThrough)) != 0) return false;
+        // Cloaked: on another virtual desktop, or a suspended store app.
+        return DwmGetWindowAttribute(window, IsCloaked, out int cloaked, sizeof(int)) != 0 || cloaked == 0;
+    }
+
+    /// <summary>Windows of other apps, front to back, also minimised ones.</summary>
+    public static List<OpenWindow> Titles()
+    {
+        var found = new List<OpenWindow>();
+        EnumWindows((window, _) =>
+        {
+            var title = new StringBuilder(300);
+            if (!IsApp(window) || GetWindowText(window, title, title.Capacity) == 0) return true;
+            GetWindowThreadProcessId(window, out uint id);
+            if (id == Environment.ProcessId) return true;
+            string app = "";
+            try { using var process = Process.GetProcessById((int)id); app = process.ProcessName; }
+            // It closed meanwhile.
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException) { }
+            // Edge hides an invisible character in its own name.
+            found.Add(new(window, title.Replace("\u200b", "").ToString(), app));
+            return true;
+        }, 0);
+        return found;
+    }
+
+    public static void BringForward(IntPtr window)
+    {
+        if (IsIconic(window)) ShowWindowAsync(window, Restore);
+        SetForegroundWindow(window);
+    }
+
+    const int Restore = 9;
     const uint Foreground = 0x3, MinimizeStart = 0x16, MinimizeEnd = 0x17, Destroy = 0x8001, Reorder = 0x8004,
         LocationChange = 0x800B, Cloaked = 0x8017, Uncloaked = 0x8018;
     const uint SkipOwnProcess = 2, Root = 2;
@@ -73,6 +114,10 @@ public sealed class WindowTracker : IDisposable
     [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module, WinEvent callback, uint process, uint thread, uint flags);
     [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int how);
+    [DllImport("user32.dll", EntryPoint = "GetWindowTextW", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder title, int size);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback, nint data);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);

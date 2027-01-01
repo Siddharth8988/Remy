@@ -22,6 +22,14 @@ public sealed class SettingsWindow : Window
         var hide = Keys("Hide or show Remy", settings.HideShortcut);
         var chat = Keys("Chat with Remy", settings.ChatShortcut);
         var stop = Keys("Stop a reply", settings.CancelShortcut);
+        var folders = Keys("Folders Remy may change, one per line", string.Join("\n", settings.Folders));
+        (folders.AcceptsReturn, folders.Height, folders.VerticalScrollBarVisibility) = (true, 64, ScrollBarVisibility.Auto);
+        var add = new Button { Content = "_Add folder...", HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 6, 0, 0) };
+        add.Click += (_, _) =>
+        {
+            var pick = new Microsoft.Win32.OpenFolderDialog { Title = "A folder Remy may change" };
+            if (pick.ShowDialog(this) == true) folders.Text = $"{folders.Text.TrimEnd()}\n{pick.FolderName}".TrimStart();
+        };
         var problem = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Firebrick, Margin = new Thickness(0, 10, 0, 0) };
         var ok = new Button { Content = "Save", IsDefault = true, MinWidth = 80, Padding = new Thickness(8, 3, 8, 3) };
         // Escape also closes the window.
@@ -32,6 +40,7 @@ public sealed class SettingsWindow : Window
             problem.Text = save(settings with
             {
                 WakeShortcut = wake.Text.Trim(), HideShortcut = hide.Text.Trim(), ChatShortcut = chat.Text.Trim(), CancelShortcut = stop.Text.Trim(),
+                Folders = [.. folders.Text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.OrdinalIgnoreCase)],
             }, start.IsChecked == true);
             if (string.IsNullOrEmpty(problem.Text)) Close();
         };
@@ -52,6 +61,10 @@ public sealed class SettingsWindow : Window
                 new Label { Content = "Stop a _reply", Target = stop, Padding = new Thickness(0, 10, 0, 3) },
                 stop,
                 Small("Type the shortcut, like Ctrl+Alt+R. Leave it empty for none."),
+                new Label { Content = "Folders Remy may change, one per _line", Target = folders, Padding = new Thickness(0, 12, 0, 3) },
+                folders,
+                Small("Remy can create, rename, move, edit and delete files only in here, and asks you every time. Empty means nowhere."),
+                add,
                 problem,
                 new StackPanel
                 {

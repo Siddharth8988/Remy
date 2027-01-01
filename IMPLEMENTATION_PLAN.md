@@ -1,6 +1,6 @@
 # Implementation plan
 
-Status: M0 measured, M1 to M6 done (2026-12-31). M7 is next. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasons behind these choices.
+Status: M0 measured, M1 to M7 done (2026-12-31). M8 is next. See [ARCHITECTURE.md](ARCHITECTURE.md) for the reasons behind these choices.
 
 ## Rules
 
@@ -205,11 +205,37 @@ The user then confirmed the Release app: an honest answer about the screen, a lo
 
 ## M7: Tools and permissions
 
+**Status: built (2026-12-31).** The user's own check with the Release app is still to come.
+
 Open apps, files and folders; switch window; search files and the web; create, rename, move, edit and recycle files with confirmation; action log.
 
 **Automated:** nothing at level 3 or 4 runs without approval; unknown tools, bad arguments and path tricks are refused; timeouts work.
 **Manual:** open VS Code and Chrome, find a file on E:, decline a deletion and confirm nothing changed.
 **Done when:** every permission test passes. This is a safety gate, with no exceptions.
+
+**The user's choices:** the approval is a card in the chat box with buttons, and typing "yes" does not count. Remy may change files only in folders chosen in Settings, and that list starts empty. Editing means adding text at the end or replacing exact words. The log keeps everything with full paths.
+
+**How it behaves:** clear requests go through simple rules and start at once: open, find, search the web, switch, delete, rename, move, add, replace and create, and "open X and Y". Other requests that sound like an action go to the model with the tools, which takes 7 to 9 seconds. Everything else is ordinary chat, as fast as before. When several things match, Remy lists them and asks for a number.
+
+**Approval:** the chat shows the exact path and change, and Remy holds its Ask pose. The cursor starts on "No", so Enter means no. Escape, closing the chat and two minutes without an answer also mean no. The "Yes" button only works after 0.7 seconds, so that a click meant for something else cannot approve. After a yes, Remy checks everything again and stops if the file changed meanwhile.
+
+**Limits:**
+
+- One file at a time, and never folders. Existing files are never replaced.
+- New files are plain text only, not scripts. Editing works on text files up to 1 MB and keeps their encoding.
+- A file that does not fit in the Recycle Bin is not deleted.
+- File types that Remy does not know count as programs and ask before opening. So does Python code.
+- Changes inside Windows, program and app data folders, hidden files, folders such as `.git`, and links to other places are refused, also in a chosen folder.
+
+**The log** is `%LOCALAPPDATA%\Remy\actions.log`, opened with "Action log..." in the tray menu. It has the time, action, level, full path and result, also of what was refused, for the last 1,000 actions. It never has file contents.
+
+**Results:** 437 automated checks pass, 241 of them new, with a pretend Windows and temporary folders. They cover every level 3 and 4 action with no, no answer, a late answer and a stop; 32 bad requests; 40 path tricks, each through six actions; time limits; and one real trip to the Recycle Bin. Breaking the approval step on purpose made the tests fail.
+
+`--live-tools` uses real windows. On this PC it opened Antigravity IDE and Chrome, brought Chrome to the front, found a file on E: in 0.1 s, and declined a deletion without any change. `--live-chat` now also checks the approval card with real keys, and that Remy stays at 60 updates per second while a tool is slow. The other live suites pass, except the two below that were not run.
+
+**The model:** with the real one, about 30 sample requests led to no unapproved or false action. It is still weak: it often answers instead of acting, or searches where it should edit. Remy never shows its words around an action, and corrects it when it claims one.
+
+**Not tested:** VS Code, because it is not installed here; the settings and the log with Remy started from the user's own terminal; the "Add folder..." window; a screen reader on the approval; a file too large for the Recycle Bin. `--live-ollama` and `--live-alone` were not repeated.
 
 ## M8: Screen understanding
 

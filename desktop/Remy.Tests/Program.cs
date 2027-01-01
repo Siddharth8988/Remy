@@ -4,7 +4,8 @@
 // watching, chasing and carrying (about a minute), "-- --live-moods [folder]" for looking at a working
 // window, sitting on the taskbar and the pebble (about 45 seconds), "-- --live-alone" to
 // log what it chooses by itself (4 minutes), "-- --live-chat [folder]" for the chat with a pretend Ollama
-// (under a minute), "-- --live-ollama [folder]" for the real one, which must be stopped when asked (1 minute), or "-- --live-windows [folder]" to
+// (under a minute), "-- --live-ollama [folder]" for the real one, which must be stopped when asked (1 minute), "-- --live-tools [folder]" for the tools
+// with real windows: it opens Chrome and searches E: (1 minute, "--app <name>" for a second app), or "-- --live-windows [folder]" to
 // check life on a real window instead (about a minute; pictures of that window go to the folder).
 using System.Drawing;
 using System.IO;
@@ -509,6 +510,9 @@ Check("F12 is refused, with or without other keys", new[] { "F12", "Ctrl+Alt+F12
 Check("Windows-key shortcuts are refused", new[] { "Win+R", "Windows+Ctrl+Alt+R" }.All(s => Shortcut.Problem(s)!.Contains("Windows key")));
 Check("shortcuts other apps rely on are refused", new[] { "Ctrl+C", "Alt+F4", "F5" }.All(s => Shortcut.Problem(s)!.Contains("at least two")));
 Check("nonsense is refused", new[] { "", " ", "R", "hello", "Ctrl+Alt", "Ctrl+Alt+", "Ctrl+Alt+5000", "+", "Ctrl+Alt+R+T" }.All(s => Shortcut.Problem(s) is not null));
+// Two lists with the same folders are not equal by themselves.
+bool Same(Settings a, Settings b) => System.Text.Json.JsonSerializer.Serialize(a) == System.Text.Json.JsonSerializer.Serialize(b);
+Check("by default Remy may change files nowhere", new Settings().Folders.Length == 0);
 Check("the default settings are valid", new Settings().Problem() is null && new Settings().WakeShortcut == "Ctrl+Alt+R");
 Check("one shortcut cannot do two things", new Settings { HideShortcut = "alt+ctrl+r" }.Problem() is not null);
 
@@ -516,29 +520,29 @@ string home = Directory.CreateTempSubdirectory("remy").FullName, saved = Path.Co
 try
 {
     string[] Backups() => Directory.GetFiles(home, "*damaged*", SearchOption.AllDirectories);
-    Check("without a file, the defaults are used", Settings.Load(saved, out var quiet) == new Settings() && quiet is null);
+    Check("without a file, the defaults are used", Same(Settings.Load(saved, out var quiet), new Settings()) && quiet is null);
     var chosen = new Settings { WakeShortcut = "Ctrl+Shift+F9", HideShortcut = "Ctrl+Alt+H" };
     chosen.Save(saved);
     chosen.Save(saved);
-    Check("settings survive a restart", Settings.Load(saved, out quiet) == chosen && quiet is null && Backups().Length == 0);
+    Check("settings survive a restart", Same(Settings.Load(saved, out quiet), chosen) && quiet is null && Backups().Length == 0);
     Check("the file is readable", File.ReadAllText(saved).Contains("\"Ctrl+Shift+F9\""));
     File.WriteAllText(saved, "{ \"HideShortcut\": \"Ctrl+Alt+C\" }");
     Check("an older choice that matches a new default is kept, and reported", Settings.Load(saved, out quiet) is { HideShortcut: "Ctrl+Alt+C" } older
         && quiet is null && Backups().Length == 0 && older.Problem()!.Contains("twice"));
     File.WriteAllText(saved, "{}");
-    Check("a missing setting gets its default", Settings.Load(saved, out quiet) == new Settings() && quiet is null);
-    foreach (var broken in new[] { "", "{ \"WakeShortcut\": \"Ctrl", "null", "{ \"WakeShortcut\": null }", "{ \"WakeShortcut\": \"F12\" }" })
+    Check("a missing setting gets its default", Same(Settings.Load(saved, out quiet), new Settings()) && quiet is null);
+    foreach (var broken in new[] { "", "{ \"WakeShortcut\": \"Ctrl", "null", "{ \"WakeShortcut\": null }", "{ \"WakeShortcut\": \"F12\" }", "{ \"Folders\": [null] }", "{ \"Folders\": \"C:\" }" })
     {
         File.WriteAllText(saved, broken);
         var read = Settings.Load(saved, out var notice);
-        Check($"a damaged file is backed up and replaced: {broken}", read == new Settings() && notice is not null
-            && Backups() is [var backup] && File.ReadAllText(backup) == broken && Settings.Load(saved, out quiet) == read && quiet is null);
+        Check($"a damaged file is backed up and replaced: {broken}", Same(read, new Settings()) && notice is not null
+            && Backups() is [var backup] && File.ReadAllText(backup) == broken && Same(Settings.Load(saved, out quiet), read) && quiet is null);
         foreach (var old in Backups()) File.Delete(old);
     }
     chosen.Save(saved);
     using (File.Open(saved, FileMode.Open, FileAccess.Read, FileShare.None))
-        Check("a file in use is not treated as damaged", Settings.Load(saved, out var notice) == new Settings() && notice is not null);
-    Check("and keeps its contents", Settings.Load(saved, out _) == chosen && Backups().Length == 0);
+        Check("a file in use is not treated as damaged", Same(Settings.Load(saved, out var notice), new Settings()) && notice is not null);
+    Check("and keeps its contents", Same(Settings.Load(saved, out _), chosen) && Backups().Length == 0);
 }
 finally { Directory.Delete(home, true); }
 
@@ -589,7 +593,8 @@ async Task Assistant()
         var memory = new Memory(Path.Combine(place, "Remy", "memory.json"));
         using var server = new FakeOllama();
         using var ollama = new Ollama(server.Address, TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(1.5));
-        var talk = new Conversation(ollama, memory);
+        var tools = new Tools(new FakeComputer(place), () => [], new ActionLog(Path.Combine(place, "actions.log")));
+        var talk = new Conversation(ollama, memory, tools, (_, _) => Task.FromResult(false));
         // What the user would see: the words, and the problem if there was one.
         async Task<(string Words, string? Problem)> Ask(string question, Conversation? with = null, CancellationToken cancel = default, Action? onWords = null)
         {
@@ -658,7 +663,7 @@ async Task Assistant()
         }
 
         using (var nobody = new Ollama("http://127.0.0.1:1"))
-            Check("without Ollama, Remy says so", await Ask("hello", new Conversation(nobody, memory)) is ("", { } none) && none.Contains("not running"));
+            Check("without Ollama, Remy says so", await Ask("hello", new Conversation(nobody, memory, tools, (_, _) => Task.FromResult(false))) is ("", { } none) && none.Contains("not running"));
 
         // Memory
         Check("only a request to remember is one", Memory.Request("Remember that I like\n tea.") == "I like tea." && Memory.Request("please remember: my cat is Momo") == "my cat is Momo"
@@ -684,6 +689,9 @@ async Task Assistant()
     }
     finally { Directory.Delete(place, true); }
 }
+
+// Tools and permissions
+await ToolTests.Run(Check);
 
 // Sprites
 string folder = Directory.CreateTempSubdirectory("remy").FullName;
@@ -1196,9 +1204,10 @@ if (args is ["--live-windows", ..])
 }
 
 // The chat on the real desktop. "--live-chat" uses a pretend Ollama; "--live-ollama" the real one, and waits for it to be stopped.
-if (args is ["--live-chat" or "--live-ollama", ..])
+// "--live-tools" needs no Ollama, but opens real apps.
+if (args is ["--live-chat" or "--live-ollama" or "--live-tools", ..])
 {
-    bool isReal = args[0] == "--live-ollama";
+    bool isReal = args[0] == "--live-ollama", isTools = args[0] == "--live-tools";
     var ui = new Thread(() =>
     {
         var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
@@ -1209,7 +1218,10 @@ if (args is ["--live-chat" or "--live-ollama", ..])
             using var server = new FakeOllama();
             using var ollama = isReal ? new Ollama() : new Ollama(server.Address);
             var pet = new PetWindow();
-            var chat = new ChatWindow(pet, ollama, new Memory(Path.Combine(place, "memory.json")));
+            string chosen = Directory.CreateDirectory(Path.Combine(place, "Chosen")).FullName;
+            var pretend = new FakeComputer(chosen);
+            var tools = new Tools(isTools ? new Computer() : pretend, () => [chosen], new ActionLog(Path.Combine(place, "actions.log")));
+            var chat = new ChatWindow(pet, ollama, new Memory(Path.Combine(place, "memory.json")), tools);
             IEnumerable<System.Windows.DependencyObject> Parts(System.Windows.DependencyObject part) =>
                 System.Windows.LogicalTreeHelper.GetChildren(part).OfType<System.Windows.DependencyObject>().SelectMany(p => Parts(p).Prepend(p));
             System.Windows.Controls.TextBox Text(string name) => Parts(chat).OfType<System.Windows.Controls.TextBox>().Single(t => System.Windows.Automation.AutomationProperties.GetName(t) == name);
@@ -1303,7 +1315,44 @@ if (args is ["--live-chat" or "--live-ollama", ..])
             Check($"live: it gets ready ({Status()})", await Until(() => Status() == "Ready", 60));
             Picture("Ready");
 
-            if (isReal)
+            // Asks to delete a file and waits for the question.
+            string notes = Path.Combine(chosen, "notes.txt");
+            System.Windows.Controls.Button Answer(string label) => Parts(chat).OfType<System.Windows.Controls.Button>().Single(b => (string)b.Content == label);
+            async Task<bool> AsksToDelete()
+            {
+                File.WriteAllText(notes, "keep me");
+                Ask("Delete notes.txt");
+                return await Until(() => Answer("No").IsVisible && pet.Showing == Pose.Ask, 5);
+            }
+            bool IsKept() => File.Exists(notes) && File.ReadAllText(notes) == "keep me";
+
+            if (isTools)
+            {
+                string? app = Array.IndexOf(args, "--app") is >= 0 and var at ? args[at + 1] : null;
+                Ask(app is null ? "Open Chrome" : $"Open {app} and Chrome");
+                await Until(() => Status() == "Ready" || Status().StartsWith("I "), 25);
+                string opened = Text("Conversation").Text;
+                Console.WriteLine("     " + opened.ReplaceLineEndings(" / "));
+                Check("live: real apps open", opened.Contains("I opened Google Chrome") && (app is null || opened.Contains($"I opened {app}")));
+                await Task.Delay(1500);
+                // Remy needs the keyboard to pass it on, as it has after a question typed in the chat.
+                await OpensByKey();
+                Ask("Switch to chrome");
+                await Until(() => Status() != "Thinking...", 10);
+                Console.WriteLine("     " + Text("Conversation").Text.Split("You:")[^1].ReplaceLineEndings(" / "));
+                bool isFront = await Until(() => WindowTracker.Titles().Any(w => w.Id == Native.GetForegroundWindow() && w.App == "chrome"), 2);
+                Check("live: switching brings a real window to the front, or asks which one", isFront || tools.IsWaiting);
+                await OpensByKey();
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                Ask("Find ARCHITECTURE.md on E:");
+                await Until(() => Status() == "Ready", 25);
+                Check($"live: a file on E: is found ({clock.Elapsed.TotalSeconds:F1} s)", Text("Conversation").Text.Split("You:")[^1].Contains(@"\ARCHITECTURE.md"));
+                Picture("Found");
+                Check("live: deleting asks first", await AsksToDelete());
+                Press("No");
+                Check("live: declined, nothing changed", await Until(() => Status() == "Ready", 5) && IsKept());
+            }
+            else if (isReal)
             {
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 Ask("What do otters like to eat?");
@@ -1379,6 +1428,52 @@ if (args is ["--live-chat" or "--live-ollama", ..])
                 Press("Memory");
                 Check("live: and cleared", Text("What Remy remembers").Text == "");
                 Press("Back");
+
+                // The approval
+                await OpensByKey();
+                bool asks = await AsksToDelete();
+                Console.WriteLine($"     asks {asks}, says {Said()}, no has the focus {Answer("No").IsKeyboardFocused}, yes can be used {Answer("Yes, delete").IsEnabled}, chat is in front {chat.IsActive}");
+                Check("live: before a deletion Remy asks, with the exact file, and the buttons start at No", asks && Said()?.Contains("Shall I") == true && Answer("No").IsKeyboardFocused
+                    && !Answer("Yes, delete").IsEnabled && Parts(chat).OfType<System.Windows.Controls.TextBlock>().Any(t => t.IsVisible && t.Text.StartsWith(notes)));
+                Check("live: too soon, the yes button cannot be used", !Answer("Yes, delete").Focus() && IsKept());
+                await Until(() => Answer("Yes, delete").IsEnabled, 2);
+                await Task.Delay(300);
+                Picture("Approval");
+                await OpensByKey();
+                Native.Press(0x0D);
+                Check("live: Enter means no", await Until(() => Status() == "Ready", 3) && IsKept() && Text("Conversation").Text.EndsWith("left everything as it was."));
+                await OpensByKey();
+                await AsksToDelete();
+                Native.Press(0x1B);
+                Check("live: Escape means no", await Until(() => Status() == "Stopped.", 3) && IsKept() && !Answer("No").IsVisible);
+                await AsksToDelete();
+                chat.Close();
+                Check("live: closing the chat means no", await Until(() => Status() == "Stopped.", 3) && IsKept());
+                chat.Open();
+                await AsksToDelete();
+                await Until(() => Answer("Yes, delete").IsEnabled, 2);
+                Press("Yes, delete");
+                Check("live: yes deletes it, and says so", await Until(() => Status() == "Ready", 3) && !File.Exists(notes) && pretend.Recycled is [var gone] && gone == notes && Said()?.Contains("Recycle Bin") == true);
+                pretend.Delay = TimeSpan.FromSeconds(4);
+                Ask("Open Word");
+                var (free, longest, jumps) = await Smoothness(() => Status() == "Ready", 8);
+                pretend.Delay = default;
+                Check($"live: Remy keeps moving while a tool is slow ({free:F0} updates per second, longest gap {longest:F0} ms, {jumps} hops)", free >= 55 && longest < 100 && pretend.Opened.Count == 1);
+                var form = new SettingsWindow(new Settings { Folders = [chosen] }, false, (_, _) => null);
+                form.Show();
+                await Task.Delay(300);
+                Check("live: the settings show the folders", Parts(form).OfType<System.Windows.Controls.TextBox>().Any(t => t.IsVisible && t.Text == chosen && System.Windows.Automation.AutomationProperties.GetName(t).StartsWith("Folders")));
+                if (args.Length > 1)
+                {
+                    var image = new System.Windows.Media.Imaging.RenderTargetBitmap((int)(form.ActualWidth * 1.5), (int)(form.ActualHeight * 1.5), 144, 144, System.Windows.Media.PixelFormats.Pbgra32);
+                    image.Render(form);
+                    var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                    png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+                    using var file = File.Create(Path.Combine(args[1], "Settings.png"));
+                    png.Save(file);
+                }
+                form.Close();
+
                 server.Answer = async (_, send) => { await Task.Delay(300); await send(FakeOllama.Words("Hidden hello")); await send(FakeOllama.End); };
                 Press("Less");
                 pet.ToggleVisible();

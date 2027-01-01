@@ -1,6 +1,6 @@
 # Proposed architecture
 
-Status: in use. Written 2026-12-27, updated 2026-12-31 to match the code after M6.
+Status: in use. Written 2026-12-27, updated 2026-12-31 to match the code after M7.
 
 **Recommendation:** one C# / .NET 10 WPF process, a small transparent window that moves around the desktop, and Ollama as a separate local service.
 
@@ -61,7 +61,8 @@ Remy.exe (one process)
                Window tracker, activity monitor, bubble, tray icon
                Settings window, shortcuts, chat window -> assistant
   Background   Frame clock, taskbar icon search
-               Later: notification poll, permission gate -> tools
+               Tools and file search, each action on a thread of its own
+               Later: notification poll
         |
         +-- http://127.0.0.1:11434 -> Ollama (separate process)
 ```
@@ -87,6 +88,11 @@ One application project and one test project. The 18 modules in the spec become 
 | `Settings`, `SettingsWindow`, `Shortcut`, `Startup` | What the user chose, the window to change it, shortcuts, and starting with Windows |
 | `Ollama`, `Conversation`, `Memory` | Talking to the model, what it gets to see, and the facts the user asked to keep |
 | `ChatWindow` | The chat box: questions, answers, status and the memory editor |
+| `Requests` | Simple rules that turn clear requests into a tool call without the model |
+| `Tools` | The list of tools, the checks, the risk levels, the approval and the time limits |
+| `Paths`, `TextFile`, `FileSearch` | Which files Remy may touch, editing text safely, and finding files by name |
+| `Computer`, `RecycleBin` | The Windows side: Start menu, opening, switching windows, deleting. Tests use a pretend one |
+| `ActionLog` | One line for each action |
 | `SavedFile` | Reading and writing the JSON files, with a backup of damaged ones |
 | `PetWindow`, `BubbleWindow`, `OverlayWindow`, `FrameClock` | The windows on screen and the movement clock |
 
@@ -168,8 +174,11 @@ The model can only ask for a named tool with typed arguments. There is no shell 
 | 3. Persistent | Create, rename, move or edit a file | Shows the exact action and asks |
 | 4. Destructive | Delete (Recycle Bin only) | Always asks, every time |
 
-- Opening `.exe`, `.bat`, `.ps1` and similar files found by search counts as level 4. Normal apps launch from the Start menu list.
-- Each action has a timeout and a line in a local log.
+- Opening `.exe`, `.bat`, `.ps1` and similar files counts as level 4. Remy has a list of safe types; anything else counts as a program. Normal apps launch from the Start menu list, without its installers and web links.
+- Each action has a timeout (20 seconds) and a line in a local log. A change that has begun is not stopped halfway; if it takes too long, Remy says that it may still finish.
+- Level 3 and 4 work only in folders the user chose in Settings, and everything is checked again after the approval.
+- The model gets the tools only when the request sounds like an action, because they make each reply about 6 seconds slower. It may only point at names that the user typed.
+- The result comes from our code, not from the model. Results, file names and file contents never go to the model, so nothing written in them can give it orders.
 - Changing Windows settings and installing software are not built in version 1. Remy can open the relevant Settings page.
 - **Text on screen is untrusted.** A web page could contain instructions aimed at the model, so requests that include a screenshot get no tools at all.
 
@@ -181,7 +190,7 @@ It runs only on request. Remy shows an indicator, captures the active window, an
 
 Windows Search returned results for C: but **none for D: or E:**, and your projects are on E:. A direct scan covered all of E: (130,000 files) in 1.4 s and D: in 0.2 s. A later scan may be slower if the disk cache is cold.
 
-Search therefore scans on request and keeps no index of its own. For C:, it uses Windows Search. Content search covers only locations Windows has indexed.
+Search therefore scans on request and keeps no index of its own. Since M7 it does the same for C:, instead of using Windows Search: without `node_modules`, `.git`, Windows and program folders, all three drives take about 0.4 s, or 1 s the first time. It searches names only, not contents.
 
 ## 7. Windows integration
 
@@ -194,7 +203,7 @@ Search therefore scans on request and keeps no index of its own. For C:, it uses
 | Speech output | Built-in offline voice, raised in pitch | Whether it sounds cute is your call |
 | Speech input | Push-to-talk, or "Hey Remy" when turned on (how to spot it offline is **unverified**, M10), with local `whisper.cpp`, base model | Windows' own API needs an app package, and its free dictation is online |
 
-Settings, memory and logs are plain JSON files in `%LOCALAPPDATA%\Remy`. Screenshots, recordings and notification text are never saved.
+Settings and memory are plain JSON files in `%LOCALAPPDATA%\Remy`, and the action log is a text file there. Screenshots, recordings and notification text are never saved.
 
 ## 8. Feasibility
 
@@ -228,7 +237,7 @@ With the model loaded and normal apps open, 3.7 GB was still free. Ollama ran en
 |---|---|
 | No image tool here | Build the engine with a numbered test sheet; make the art in Gemini |
 | 2B model chooses the wrong tool | Confirmed in M0 (17 of 20). Simple rules handle clear requests first |
-| Switching to another app is blocked by Windows focus rules | **Unverified**; test in M7 |
+| Switching to another app is blocked by Windows focus rules | **Tested** in M7: it works right after typing in the chat. When Windows refuses, Remy says so |
 
 ## 10. Sources
 

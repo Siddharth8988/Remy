@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Security;
@@ -22,13 +24,14 @@ static class Program
         var pet = new PetWindow();
         var settings = Settings.Load(Settings.DefaultFile, out var notice);
         using var ollama = new Ollama();
-        var chat = new ChatWindow(pet, ollama, new Memory(Memory.DefaultFile));
+        var tools = new Tools(new Computer(), () => settings.Folders, new ActionLog(ActionLog.DefaultFile));
+        var chat = new ChatWindow(pet, ollama, new Memory(Memory.DefaultFile), tools);
         using var hotkeys = new Hotkeys(pet.Wake, pet.ToggleVisible, chat.Open, chat.CancelReply);
         string? UseShortcuts(Settings s) => hotkeys.Set(s.WakeShortcut, s.HideShortcut, s.ChatShortcut, s.CancelShortcut);
 
         string? Save(Settings next, bool startWithWindows)
         {
-            if ((next.Problem() ?? UseShortcuts(next)) is { } problem)
+            if ((next.Problem() ?? next.Folders.Select(Paths.FolderProblem).FirstOrDefault(p => p is not null) ?? UseShortcuts(next)) is { } problem)
             {
                 UseShortcuts(settings);
                 return problem;
@@ -66,8 +69,24 @@ static class Program
         toggle.Click += (_, _) => pet.ToggleVisible();
         menu.Opening += (_, _) => toggle.Text = pet.HiddenByUser ? "Show Remy" : "Hide Remy";
         menu.Items.Add("Settings...").Click += (_, _) => OpenSettings();
+        var showLog = menu.Items.Add("Action log...");
         menu.Items.Add("Exit").Click += (_, _) => app.Shutdown();
         using var tray = new Forms.NotifyIcon { Icon = icon, Text = "Remy", ContextMenuStrip = menu, Visible = true };
+
+        showLog.Click += (_, _) =>
+        {
+            string problem = "Remy has not done anything on this PC yet.";
+            try
+            {
+                if (File.Exists(ActionLog.DefaultFile))
+                {
+                    using var _ = Process.Start(new ProcessStartInfo("notepad.exe", $"\"{ActionLog.DefaultFile}\"") { UseShellExecute = true });
+                    return;
+                }
+            }
+            catch (Win32Exception e) { problem = $"The action log could not be opened. {e.Message}"; }
+            tray.ShowBalloonTip(5_000, "Remy", problem, Forms.ToolTipIcon.Info);
+        };
 
         // Diagnostics: Remy.exe --log <file>
         if (args is ["--log", var log])
