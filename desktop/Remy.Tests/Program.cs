@@ -217,6 +217,9 @@ Rectangle[] icons = [new(900, 1128, 44, 72), new(2500, 860, 44, 48)];
 var touches = Plans(1200, 1128, stairs, icons).Where(t => Does(t.Legs, Pose.Tap)).ToList();
 // Beside the icon on this screen, never the one on the other.
 Check($"Remy often goes to touch a taskbar icon on its own screen ({touches.Count} of 300)", touches.Count > 40 && touches.All(t => t.Legs[^1] is { Y: 1128, X: > 1005 and < 1015 }));
+Rectangle[] row = [.. Enumerable.Range(0, 8).Select(i => new Rectangle(600 + i * 66, 1128, 66, 72))];
+var reached = Plans(300, 1128, On(), row).Where(t => Does(t.Legs, Pose.Tap)).CountBy(t => t.Legs[^1].X).Select(c => c.Value).ToList();
+Check($"it picks any icon, by chance ({string.Join(", ", reached)} times each)", reached.Count == row.Length && reached.Max() < 4 * reached.Min());
 var fromWindow = Plans(500, 700, stairs);
 Check($"on a window, Remy more often jumps to another window ({fromWindow.Count(t => t.Target is not (0 or 1))} of 300) than down ({fromWindow.Count(t => t.Target == 0)})",
     fromWindow.Count(t => t.Target is not (0 or 1)) > 2 * fromWindow.Count(t => t.Target == 0));

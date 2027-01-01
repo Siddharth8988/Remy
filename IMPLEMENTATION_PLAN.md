@@ -229,7 +229,9 @@ Open apps, files and folders; switch window; search files and the web; create, r
 
 **The log** is `%LOCALAPPDATA%\Remy\actions.log`, opened with "Action log..." in the tray menu. It has the time, action, level, full path and result, also of what was refused, for the last 1,000 actions. It never has file contents.
 
-**Results:** 480 automated checks pass, 284 of them new, with a pretend Windows and temporary folders. They cover every level 3 and 4 action with no, no answer, a late answer and a stop; 32 bad requests; 12 bad web addresses; 40 path tricks, each through six actions; time limits; and one real trip to the Recycle Bin. Breaking the approval step on purpose made the tests fail.
+**Taskbar icons, on request (2027-01-01):** Remy now lies down on its stomach beside an icon picked by chance, rests a moment, reaches over the edge with one arm, pats the icon three times and gets up, in about five seconds. Before, it stood on all fours with one arm stretched like a stick. Not yet seen on the real taskbar, only in a drawing of one.
+
+**Results:** 481 automated checks pass, 285 of them new, with a pretend Windows and temporary folders. They cover every level 3 and 4 action with no, no answer, a late answer and a stop; 32 bad requests; 12 bad web addresses; 40 path tricks, each through six actions; time limits; and one real trip to the Recycle Bin. Breaking the approval step on purpose made the tests fail.
 
 `--live-tools` uses real windows. On this PC it opened Antigravity IDE and Chrome, brought Chrome to the front, found a file on E: in 0.1 s, and declined a deletion without any change. `--live-chat` now also checks the approval card with real keys, and that Remy stays at 60 updates per second while a tool is slow. The other live suites pass, except the two below that were not run.
 

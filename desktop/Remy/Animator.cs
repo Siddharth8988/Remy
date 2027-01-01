@@ -36,8 +36,8 @@ public sealed record Clip(string File, int[] FrameMs, Pose[] Next, bool CanInter
         // Looking around the side of a window with the cheek on its edge, or over its top. The window code adds the two paws.
         [Pose.Lean] = new("lean", [1200, 900, 500, 700], ToIdle),
         [Pose.Over] = new("over", [1200, 900, 500, 700], ToIdle),
-        // On all fours, patting a taskbar icon below.
-        [Pose.Tap] = new("tap", [350, 200, 450, 200], ToIdle),
+        // Lies down on its stomach and rests, reaches over the edge, pats a taskbar icon three times, and gets up. Plays once.
+        [Pose.Tap] = new("tap", [200, 500, 600, 300, 220, 180, 300, 180, 300, 180, 900, 220, 450, 200], ToIdle),
         // Swings its legs, looks down, blinks, sits still. Behaviour starts it at different frames, so it never looks like a loop.
         [Pose.Sit] = new("sit", [260, 260, 260, 1300, 170, 2200], [Pose.Idle, Pose.Jump, Pose.Hang, Pose.Giggle]),
         [Pose.Climb] = new("climb", Even(6, 150), [Pose.Idle, Pose.Jump, Pose.Sit, Pose.Hang]),

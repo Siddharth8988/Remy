@@ -82,7 +82,7 @@ public static class Roam
                 double middle = icon.X + icon.Width / 2.0, beside = middle + Math.Sign(body.X - middle) * pet.Width * 0.46;
                 if (Math.Abs(body.X - middle) <= Math.Abs(beside - middle)) continue;
                 if (beside < here.Left + half || beside > here.Right - half || desk.CoversButtons(beside, here.Y)) continue;
-                options.Add((Kind.Touch, [new(Pose.RunRight, beside, here.Y), new(Pose.Tap, beside, here.Y, 4.8)], IntPtr.Zero));
+                options.Add((Kind.Touch, [new(Pose.RunRight, beside, here.Y), new(Pose.Tap, beside, here.Y, Clip.All[Pose.Tap].FrameMs.Sum() / 1000.0)], IntPtr.Zero));
             }
 
         bool Tall(IntPtr id) => desk.Windows.First(w => w.Id == id).Bounds.Height > pet.Height;
